@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-01 11:22 — Solo el monitoreo descarga el expediente del viaje (DEC-157 #2)
+
+**Para quién:** el panel interno. `descargarViaje` responde 403 al `jefe_operativo`, al `ejecutivo`, a `reaccion` y a `cotizacion`, que antes lo descargaban si el viaje estaba en su alcance (o, en el caso del `jefe_operativo`, siempre). El cliente sigue recibiendo 403.
+
+**Cambios:** `DescargarViaje` llama a `soloMonitoreo`, la misma guarda de los adjuntos y el dashboard (`monitorista`, `supervisor`, `coordinador`, `administrador`). El rol se evalúa antes de llamar a `operacion`; el alcance de cada rol lo sigue resolviendo `operacion`, como en los adjuntos. No cambia el contrato ni el pin. Una prueba por rol en `descarga_test.go`; las pruebas existentes de la descarga pasan ahora con rol `monitorista`.
+
+**Archivos modificados:** `internal/agregacion/{handlers.go,descarga_test.go}` y `CHANGELOG.md`.
+
 ## 2026-11-25 13:00 — Afina los permisos del panel interno (DEC-152)
 
 **Para quién:** el Coordinador puede listar, consultar, crear y editar vehículos y custodios. El Jefe Operativo conserva solo lectura; el Supervisor no adquiere acceso.

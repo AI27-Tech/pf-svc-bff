@@ -449,6 +449,12 @@ func (h *Handlers) DescargarViaje(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, platformerrors.NewProhibido("bff: descargarViaje: la descarga del expediente es solo para usuarios internos"))
 		return
 	}
+	// Solo el monitoreo descarga el expediente (DEC-157 #2): mismo mapa de roles
+	// que los adjuntos. El rol se evalua aqui, antes que el alcance que resuelve
+	// operacion, igual que en viajeMonitoreo.
+	if !h.soloMonitoreo(w, r, "descargarViaje") {
+		return
+	}
 
 	id, err := uuidDe(r.PathValue("id"))
 	if err != nil {
