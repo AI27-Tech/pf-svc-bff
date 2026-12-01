@@ -132,11 +132,11 @@ func TestListarGps(t *testing.T) {
 
 	t.Run("interna reenvía", func(t *testing.T) {
 		f := &fakeCatalogos{gps: pagina}
-		rec := peticionFlujo(t, NewHandlers(Deps{Catalogos: f}).ListarGps, http.MethodGet, "/api/v1/gps?cursor=c-6", "", nil, auth.AudienciaInterno)
+		rec := peticionRol(t, NewHandlers(Deps{Catalogos: f}).ListarGps, http.MethodGet, "/api/v1/gps?cursor=c-6", "", "", "jefe_operativo")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d; cuerpo: %s", rec.Code, rec.Body.String())
 		}
-		if f.gpsRecibio == nil || f.gpsRecibio.Cursor == nil || *f.gpsRecibio.Cursor != "c-6" || f.bearerRecibido != "Bearer tok-panel" {
+		if f.gpsRecibio == nil || f.gpsRecibio.Cursor == nil || *f.gpsRecibio.Cursor != "c-6" || f.bearerRecibido != "Bearer tok-roster" {
 			t.Errorf("params %+v bearer %q", f.gpsRecibio, f.bearerRecibido)
 		}
 		var got bffclient.PaginaGps
@@ -155,6 +155,28 @@ func TestListarGps(t *testing.T) {
 			t.Errorf("no debió reenviar con audiencia cliente")
 		}
 	})
+}
+
+// TestListarGpsGuardaDeRol: DEC-158 #1. Los seis roles permitidos leen; cotizacion
+// y ejecutivo reciben 403 sin tocar catalogos; el cliente sigue en 403.
+func TestListarGpsGuardaDeRol(t *testing.T) {
+	casos := map[string]int{
+		"jefe_operativo": http.StatusOK, "monitorista": http.StatusOK, "supervisor": http.StatusOK,
+		"coordinador": http.StatusOK, "administrador": http.StatusOK, "reaccion": http.StatusOK,
+		"cotizacion": http.StatusForbidden, "ejecutivo": http.StatusForbidden, "cliente": http.StatusForbidden,
+	}
+	for rol, want := range casos {
+		t.Run(rol, func(t *testing.T) {
+			f := &fakeCatalogos{gps: &catclient.PaginaGps{Items: []catclient.DispositivoGps{}}}
+			rec := peticionRol(t, NewHandlers(Deps{Catalogos: f}).ListarGps, http.MethodGet, "/api/v1/gps", "", "", rol)
+			if rec.Code != want {
+				t.Fatalf("status = %d, se esperaba %d; cuerpo: %s", rec.Code, want, rec.Body)
+			}
+			if want == http.StatusForbidden && f.gpsRecibio != nil {
+				t.Errorf("catalogos no debió tocarse")
+			}
+		})
+	}
 }
 
 // TestListarUnidadesLegibles verifica DT-19 (tracer.38): cada unidad sale con el
