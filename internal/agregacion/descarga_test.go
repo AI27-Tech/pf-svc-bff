@@ -9,6 +9,7 @@ import (
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
 	estados "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/estados"
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
+	"github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/roles"
 	"github.com/AI27-Tech/pf-pkg-platform-go/auth"
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/google/uuid"
@@ -91,7 +92,7 @@ func TestDescargarViajeFueraDeAlcanceSePropagaComo403(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, se esperaba 403 por alcance aguas abajo; cuerpo: %s", rec.Code, rec.Body.String())
@@ -109,7 +110,7 @@ func TestDescargarViajeInexistenteSePropagaComo404(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, se esperaba 404", rec.Code)
@@ -143,7 +144,7 @@ func TestDescargarViajeExitosaComponeExpedienteYDejaRastroUnaVez(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, se esperaba 200; cuerpo: %s", rec.Code, rec.Body.String())
@@ -195,7 +196,7 @@ func TestDescargarViajeAgotaPaginasDeBitacoraYAuditoria(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, se esperaba 200; cuerpo: %s", rec.Code, rec.Body.String())
@@ -223,7 +224,7 @@ func TestDescargarViajeFallaAlRegistrarNoEntregaExpediente(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, se esperaba 503 (degradado al registrar)", rec.Code)
@@ -250,7 +251,7 @@ func TestDescargarViajeNoFiltraDatosExcluidos(t *testing.T) {
 	h := NewHandlers(Deps{Operacion: fakeOp})
 
 	rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(),
-		&auth.Claims{SesionID: "s", Subject: "op-1", Audiencia: auth.AudienciaInterno})
+		&auth.Claims{SesionID: "s", Subject: "op-1", Rol: string(roles.RolMonitorista), Audiencia: auth.AudienciaInterno})
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, se esperaba 200; cuerpo: %s", rec.Code, rec.Body.String())
@@ -268,4 +269,48 @@ func TestDescargarViajeNoFiltraDatosExcluidos(t *testing.T) {
 // Simula el rechazo por alcance de operacion sin acoplar el test al adaptador HTTP.
 func platformErrProhibido() error {
 	return platformerrors.NewProhibido("operacion: fuera de alcance")
+}
+
+// --- Guarda de rol (DEC-157 #2) ---
+
+// TestDescargarViajePorRol: una prueba por rol. Monitorista, supervisor,
+// coordinador y administrador descargan (200, un rastro); jefe_operativo,
+// ejecutivo, reaccion, cotizacion y cliente reciben 403 sin tocar operacion.
+func TestDescargarViajePorRol(t *testing.T) {
+	id := uuid.MustParse("99999999-9999-9999-9999-999999999999")
+	casos := []struct {
+		rol       roles.Rol
+		permitido bool
+	}{
+		{roles.RolMonitorista, true},
+		{roles.RolSupervisor, true},
+		{roles.RolCoordinador, true},
+		{roles.RolAdministrador, true},
+		{roles.RolJefeOperativo, false},
+		{roles.RolEjecutivo, false},
+		{roles.RolReaccion, false},
+		{roles.RolCotizacion, false},
+		{roles.RolCliente, false},
+	}
+	for _, c := range casos {
+		t.Run(string(c.rol), func(t *testing.T) {
+			fakeOp := &fakeOperacion{detalle: detalleDescarga(id), registrarViaje: &opclient.Viaje{Id: id}}
+			h := NewHandlers(Deps{Operacion: fakeOp})
+
+			rec := hacerPeticionConPathID(t, h.DescargarViaje, id.String(), claimsDeRol(c.rol))
+
+			if c.permitido {
+				if rec.Code != http.StatusOK || fakeOp.registrarLlamado != 1 {
+					t.Fatalf("status = %d, rastros = %d; se esperaba 200 y 1; cuerpo: %s", rec.Code, fakeOp.registrarLlamado, rec.Body.String())
+				}
+				return
+			}
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, se esperaba 403; cuerpo: %s", rec.Code, rec.Body.String())
+			}
+			if fakeOp.obtenerRecibio != (opclient.Id{}) || fakeOp.registrarLlamado != 0 {
+				t.Error("el rol negado no debe tocar operacion")
+			}
+		})
+	}
 }
