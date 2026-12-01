@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-01 12:00 — Solo seis roles leen los GPS (DEC-158 #1)
+
+**Para quién:** el panel interno. `listarGps` responde 403 a `cotizacion` y `ejecutivo`, que antes lo leían por tener audiencia Interna. Lo leen `jefe_operativo`, `monitorista`, `supervisor`, `coordinador`, `administrador` y `reaccion`. El cliente sigue recibiendo 403.
+
+**Cambios:** `ListarGps` llama a `soloRoles` con el mapa `rolesLecturaGps`, el mismo patrón de `rolesLecturaRecursos`. El rol se evalúa antes de llamar a `catalogos`, que no revisa rol. No cambia el contrato ni el pin. Una prueba por rol (`TestListarGpsGuardaDeRol`); la prueba existente de `listarGps` pasa ahora con rol `jefe_operativo`.
+
+**Archivos modificados:** `internal/agregacion/{flujo_interno.go,flujo_interno_g2_test.go}` y `CHANGELOG.md`.
+
 ## 2026-12-01 11:22 — Solo el monitoreo descarga el expediente del viaje (DEC-157 #2)
 
 **Para quién:** el panel interno. `descargarViaje` responde 403 al `jefe_operativo`, al `ejecutivo`, a `reaccion` y a `cotizacion`, que antes lo descargaban si el viaje estaba en su alcance (o, en el caso del `jefe_operativo`, siempre). El cliente sigue recibiendo 403.

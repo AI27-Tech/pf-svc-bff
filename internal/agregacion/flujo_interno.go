@@ -10,6 +10,7 @@ import (
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
 	catclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/catalogos"
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
+	"github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/roles"
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tokenctx"
 )
@@ -441,10 +442,21 @@ func (h *Handlers) GuardarFicha(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusOK, ficha)
 }
 
+// rolesLecturaGps leen los GPS (DEC-158 #1). cotizacion y ejecutivo quedan
+// fuera; catalogos no revisa rol, así que la guarda es del bff.
+var rolesLecturaGps = map[roles.Rol]bool{
+	roles.RolJefeOperativo: true,
+	roles.RolMonitorista:   true,
+	roles.RolSupervisor:    true,
+	roles.RolCoordinador:   true,
+	roles.RolAdministrador: true,
+	roles.RolReaccion:      true,
+}
+
 // ListarGps delega en catalogos.listarGps: UNA página de dispositivos activos
 // para el selector de la ficha, con el cursor opcional del query.
 func (h *Handlers) ListarGps(w http.ResponseWriter, r *http.Request) {
-	if !h.soloInterno(w, r, "listarGps") {
+	if !h.soloRoles(w, r, "listarGps", rolesLecturaGps) {
 		return
 	}
 	var params catclient.ListarGpsParams
