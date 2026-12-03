@@ -15,6 +15,7 @@ import (
 	idclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/identidad"
 	msgclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/mensajeria"
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
+	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
 	repclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/reportes"
 )
 
@@ -349,4 +350,17 @@ type Deps struct {
 	Mensajeria MensajeriaPort
 	Catalogos  CatalogosPort
 	Reportes   ReportesPort
+	// Procesamiento es opcional: nil hace que la ruta de posiciones responda 503.
+	Procesamiento ProcesamientoPort
+}
+
+// ProcesamientoPort es la arista a procesamiento (desplegable tracking): la
+// última posición de cada unidad de la escolta de un viaje (DEC-159). Mínimo
+// por diseño: solo lo que el bff consume. procesamiento no conoce el alcance por
+// cliente, así que el handler lo verifica con operacion antes de llamar.
+type ProcesamientoPort interface {
+	// ListarPosicionesViaje reenvía a procesamiento.listarPosicionesViaje. El
+	// bearer del usuario viaja aguas abajo; la lista va vacía si el viaje no está
+	// en curso o no hay posiciones.
+	ListarPosicionesViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.PosicionesViaje, error)
 }

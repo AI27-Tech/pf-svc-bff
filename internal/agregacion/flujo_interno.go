@@ -10,6 +10,7 @@ import (
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
 	catclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/catalogos"
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
+	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
 	"github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/roles"
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tokenctx"
@@ -469,4 +470,69 @@ func (h *Handlers) ListarGps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	escribirJSON(w, http.StatusOK, pagina)
+}
+
+// rolesLecturaPosiciones leen las posiciones de la escolta (DEC-158, DEC-159
+// #16.9). reaccion, cotizacion y ejecutivo quedan fuera; la vista de Reacción se
+// habilita después. procesamiento no revisa rol: la guarda es del bff.
+var rolesLecturaPosiciones = map[roles.Rol]bool{
+	roles.RolJefeOperativo: true,
+	roles.RolAdministrador: true,
+	roles.RolMonitorista:   true,
+	roles.RolSupervisor:    true,
+	roles.RolCoordinador:   true,
+}
+
+// ListarPosicionesViaje reenvía a procesamiento.listarPosicionesViaje. Orden de
+// las guardas: audiencia Interna y rol (403), id (400), alcance vía operacion
+// (404 si el viaje está fuera de alcance) y solo entonces procesamiento, que no
+// conoce el alcance por cliente. La lectura de operacion es la misma del detalle
+// interno, que ya aplica el alcance de monitorista, supervisor y coordinador.
+func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request) {
+	const op = "listarPosicionesViaje"
+	if !h.soloInterno(w, r, op) || !h.soloRoles(w, r, op, rolesLecturaPosiciones) {
+		return
+	}
+	if h.deps.Procesamiento == nil {
+		escribirError(w, platformerrors.NewDegradado("bff: %s: procesamiento no está configurado", op))
+		return
+	}
+	id, err := uuidDe(r.PathValue("id"))
+	if err != nil {
+		escribirError(w, platformerrors.NewValidacion("bff: %s: id invalido", op))
+		return
+	}
+	bearer := r.Header.Get("Authorization")
+	if _, err := h.deps.Operacion.ObtenerViaje(tokenctx.Con(r.Context(), bearer), id); err != nil {
+		escribirError(w, err)
+		return
+	}
+	pos, err := h.deps.Procesamiento.ListarPosicionesViaje(r.Context(), bearer, id)
+	if err != nil {
+		escribirError(w, err)
+		return
+	}
+	escribirJSON(w, http.StatusOK, aPosicionesViaje(*pos))
+}
+
+// aPosicionesViaje traduce la respuesta de procesamiento a la forma del schema
+// de bff. Los campos son los mismos; no se copia vehicle_id ni payload (el
+// contrato de procesamiento ya no los trae).
+func aPosicionesViaje(p procclient.PosicionesViaje) bffclient.PosicionesViaje {
+	out := bffclient.PosicionesViaje{ViajeId: p.ViajeId, Posiciones: make([]bffclient.PosicionUnidad, 0, len(p.Posiciones))}
+	for _, x := range p.Posiciones {
+		out.Posiciones = append(out.Posiciones, bffclient.PosicionUnidad{
+			UnidadId:       x.UnidadId,
+			Fuente:         bffclient.PosicionUnidadFuente(x.Fuente),
+			Objeto:         bffclient.PosicionUnidadObjeto(x.Objeto),
+			Lat:            x.Lat,
+			Lon:            x.Lon,
+			LocatedAt:      x.LocatedAt,
+			ReceivedAt:     x.ReceivedAt,
+			Rumbo:          x.Rumbo,
+			Velocidad:      x.Velocidad,
+			EstadoVehiculo: x.EstadoVehiculo,
+		})
+	}
+	return out
 }

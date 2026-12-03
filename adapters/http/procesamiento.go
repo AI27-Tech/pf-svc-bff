@@ -1,0 +1,63 @@
+package http
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
+	bff "github.com/AI27-Tech/pf-svc-bff"
+	"github.com/AI27-Tech/pf-svc-bff/internal/agregacion"
+	"github.com/AI27-Tech/pf-svc-bff/internal/errores"
+)
+
+// ProcesamientoHTTP implementa bff.ProcesamientoPort con el cliente generado de
+// procesamiento. Respeta bff.PresupuestoProcesamiento (el mismo que debe usar el
+// adaptador en proceso de core, I3): presupuesto corto, sin reintento ciego.
+// Traduce los errores a la taxonomía de la plataforma.
+type ProcesamientoHTTP struct {
+	cli         *procclient.ClientWithResponses
+	presupuesto time.Duration
+}
+
+var _ agregacion.ProcesamientoPort = (*ProcesamientoHTTP)(nil)
+
+// NewProcesamientoHTTP crea el adaptador apuntando a la URL base de procesamiento.
+func NewProcesamientoHTTP(baseURL string, doer procclient.HttpRequestDoer) (*ProcesamientoHTTP, error) {
+	opts := []procclient.ClientOption{}
+	if doer != nil {
+		opts = append(opts, procclient.WithHTTPClient(doer))
+	}
+	cli, err := procclient.NewClientWithResponses(baseURL, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("bff: crear cliente de procesamiento: %w", err)
+	}
+	return &ProcesamientoHTTP{cli: cli, presupuesto: bff.PresupuestoProcesamiento}, nil
+}
+
+// conBearerProcesamiento propaga el Bearer del usuario hacia procesamiento.
+// Bearer vacío no añade cabecera (procesamiento responderá 401).
+func conBearerProcesamiento(bearer string) procclient.RequestEditorFn {
+	return func(_ context.Context, req *http.Request) error {
+		if bearer != "" {
+			req.Header.Set("Authorization", bearer)
+		}
+		return nil
+	}
+}
+
+// ListarPosicionesViaje reenvía a procesamiento.listarPosicionesViaje.
+func (a *ProcesamientoHTTP) ListarPosicionesViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.PosicionesViaje, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ListarPosicionesViajeWithResponse(ctx, viajeID, conBearerProcesamiento(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ListarPosicionesViaje", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ListarPosicionesViaje", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}

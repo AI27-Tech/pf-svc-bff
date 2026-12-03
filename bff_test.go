@@ -86,6 +86,7 @@ var operacionesFaseA = []rutaContrato{
 	{"obtenerFicha", http.MethodGet, "/api/v1/viajes/00000000-0000-0000-0000-000000000000/ficha", true},
 	{"guardarFicha", http.MethodPatch, "/api/v1/viajes/00000000-0000-0000-0000-000000000000/ficha", true},
 	{"listarGps", http.MethodGet, "/api/v1/gps", true},
+	{"listarPosicionesViaje", http.MethodGet, "/api/v1/viajes/00000000-0000-0000-0000-000000000000/posiciones", true},
 	// /roster y vehículos y custodios de /catalogos (tracer.39, E8-T21).
 	{"crearUnidad", http.MethodPost, "/api/v1/unidades", true},
 	{"obtenerUnidad", http.MethodGet, "/api/v1/unidades/00000000-0000-0000-0000-000000000000", true},

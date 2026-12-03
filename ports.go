@@ -33,6 +33,10 @@ type CatalogosPort = agregacion.CatalogosPort
 // Devuelve los reportes sin recortar, con su marca de frescura (DEC-033).
 type ReportesPort = agregacion.ReportesPort
 
+// ProcesamientoPort es la arista a procesamiento: la última posición de cada
+// unidad de la escolta de un viaje (DEC-159). Propaga el token del usuario.
+type ProcesamientoPort = agregacion.ProcesamientoPort
+
 // Presupuestos de latencia por dependencia (bff.md (i)): el agregador no degrada
 // una vista ajena, cada arista tiene su propio presupuesto y pool. Los VALORES
 // concretos no estan en las fuentes y NO se inventan: quedan como configuracion
@@ -55,4 +59,7 @@ const (
 	// PresupuestoReportes es el presupuesto corto hacia reportes (dashboard,
 	// E8-T17). Valor pendiente de configuracion.
 	PresupuestoReportes = 2 * time.Second
+	// PresupuestoProcesamiento es el presupuesto corto hacia procesamiento
+	// (posiciones de la escolta, DEC-159). Valor pendiente de configuracion.
+	PresupuestoProcesamiento = 2 * time.Second
 )
