@@ -20,7 +20,6 @@ import (
 	"github.com/AI27-Tech/pf-svc-bff/internal/autorizacion"
 	"github.com/AI27-Tech/pf-svc-bff/internal/descarga"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tokenctx"
-	"github.com/AI27-Tech/pf-svc-bff/internal/tracking"
 	"github.com/google/uuid"
 	openapitypes "github.com/oapi-codegen/runtime/types"
 )
@@ -37,11 +36,15 @@ var ahora = func() time.Time { return time.Now().UTC() }
 // bff agrega, autoriza y adapta; no guarda (bff.md (a)). Ningun handler orquesta
 // una escritura multi-servicio (bff.md (h) R5).
 type Handlers struct {
-	deps Deps
+	deps   Deps
+	umbral umbralCache
 }
 
 // NewHandlers construye los handlers con los puertos ya resueltos.
 func NewHandlers(d Deps) *Handlers {
+	if d.Reloj == nil {
+		d.Reloj = time.Now
+	}
 	return &Handlers{deps: d}
 }
 
@@ -314,7 +317,7 @@ func (h *Handlers) SeguirViaje(w http.ResponseWriter, r *http.Request) {
 	}
 	// Composicion pura de hitos (E2-T2/E2-T3). Traduce estado tecnico -> hito y
 	// colapsa el bucle multi-parada; el cliente nunca ve el token tecnico.
-	escribirJSON(w, http.StatusOK, tracking.Componer(*detalle))
+	escribirJSON(w, http.StatusOK, h.vistaSeguimiento(ctx, r.Header.Get("Authorization"), id, *detalle))
 }
 
 // TransicionarViajeCliente delega en operacion.transicionarViaje la única acción
@@ -367,7 +370,7 @@ func (h *Handlers) TransicionarViajeCliente(w http.ResponseWriter, r *http.Reque
 		escribirError(w, err)
 		return
 	}
-	escribirJSON(w, http.StatusOK, tracking.Componer(*detalle))
+	escribirJSON(w, http.StatusOK, h.vistaSeguimiento(ctx, r.Header.Get("Authorization"), id, *detalle))
 }
 
 // TransicionarViaje registra una transición de estado validada desde la
