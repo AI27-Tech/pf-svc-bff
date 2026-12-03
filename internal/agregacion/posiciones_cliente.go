@@ -104,6 +104,9 @@ func (h *Handlers) vistaSeguimiento(ctx context.Context, bearer string, id uuid.
 		slog.WarnContext(ctx, "bff: seguimiento sin posiciones, procesamiento no respondió", slog.String("viaje_id", id.String()), slog.Any("error", err))
 		return v
 	}
+	if len(pos.Posiciones) == 0 {
+		return v // sin posiciones no hay frescura que calcular ni umbral que leer
+	}
 	umbral, hayUmbral := h.umbralFrescura(ctx, bearer)
 	ahora := h.deps.Reloj()
 	out := make([]bffclient.PosicionEscoltaCliente, 0, len(pos.Posiciones))
@@ -118,9 +121,7 @@ func (h *Handlers) vistaSeguimiento(ctx context.Context, bearer string, id uuid.
 			Rumbo: p.Rumbo, Velocidad: p.Velocidad, Frescura: fr,
 		})
 	}
-	if len(out) > 0 {
-		v.Posiciones = &out
-	}
+	v.Posiciones = &out
 	return v
 }
 

@@ -15,6 +15,7 @@ import (
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
 	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
 	"github.com/AI27-Tech/pf-pkg-platform-go/auth"
+	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/google/uuid"
 )
 
@@ -260,5 +261,50 @@ func TestFijarUmbralActualizaLaCache(t *testing.T) {
 	_, v := seguir(t, h)
 	if (*v.Posiciones)[0].Frescura != bffclient.Stale || cat.lecturas != 0 {
 		t.Fatalf("frescura %s, lecturas %d", (*v.Posiciones)[0].Frescura, cat.lecturas)
+	}
+}
+
+// TestSeguirViajeErrorDeCatalogosEsStaleSinCachearElError: un error de catalogos
+// (p. ej. rechazo al Bearer del cliente) no tumba el seguimiento, deja todo
+// stale y no se cachea: la siguiente petición vuelve a leer.
+func TestSeguirViajeErrorDeCatalogosEsStaleSinCachearElError(t *testing.T) {
+	pr := &fakeProcesamiento{resp: posicionesAt(time.Second, 2*time.Second)}
+	cat := &fakeCatalogos{umbralFake: umbralFake{umbralErr: platformerrors.NewProhibido("sin permiso")}}
+	h := hSeguimiento(opclient.ENTRANSITO, pr, cat)
+	for i := 1; i <= 2; i++ {
+		rec, v := seguir(t, h)
+		if rec.Code != http.StatusOK || v.Posiciones == nil || len(*v.Posiciones) != 2 {
+			t.Fatalf("petición %d: status %d, posiciones %+v", i, rec.Code, v.Posiciones)
+		}
+		for _, p := range *v.Posiciones {
+			if p.Frescura != bffclient.Stale {
+				t.Errorf("petición %d: frescura %s, se esperaba stale", i, p.Frescura)
+			}
+		}
+		if cat.lecturas != i {
+			t.Errorf("petición %d: lecturas %d, el error no debe cachearse", i, cat.lecturas)
+		}
+	}
+}
+
+// TestSeguirViajeSinPosicionesNoLlamaACatalogos: procesamiento responde vacío,
+// no hay frescura que calcular y no se lee el umbral.
+func TestSeguirViajeSinPosicionesNoLlamaACatalogos(t *testing.T) {
+	pr := &fakeProcesamiento{resp: &procclient.PosicionesViaje{ViajeId: uuid.New()}}
+	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
+	rec, v := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
+	if rec.Code != http.StatusOK || v.Posiciones != nil || cat.lecturas != 0 {
+		t.Fatalf("status %d, posiciones %v, lecturas %d", rec.Code, v.Posiciones, cat.lecturas)
+	}
+}
+
+// TestFijarUmbralPropagaElRechazoDeCatalogos: la validación del valor es de
+// catalogos; su 400 llega tal cual al llamador.
+func TestFijarUmbralPropagaElRechazoDeCatalogos(t *testing.T) {
+	c := &fakeCatalogos{umbralFake: umbralFake{umbralErr: platformerrors.NewValidacion("umbral_segundos debe ser >= 1")}}
+	h := NewHandlers(Deps{Catalogos: c, Reloj: relojFijo})
+	rec := peticionRol(t, h.FijarUmbralFrescura, http.MethodPut, "/", "", `{"umbral_segundos":0}`, "administrador")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, se esperaba 400: %s", rec.Code, rec.Body)
 	}
 }
