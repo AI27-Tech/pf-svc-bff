@@ -236,3 +236,34 @@ func (a *CatalogosHTTP) ActualizarCliente(ctx context.Context, bearer string, id
 	}
 	return resp.JSON200, nil
 }
+
+// ObtenerUmbralFrescura reenvía a catalogos.obtenerUmbralFrescura (DEC-159 #16.12).
+func (a *CatalogosHTTP) ObtenerUmbralFrescura(ctx context.Context, bearer string) (*catclient.UmbralFrescura, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ObtenerUmbralFrescuraWithResponse(ctx, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ObtenerUmbralFrescura", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ObtenerUmbralFrescura", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
+
+// FijarUmbralFrescura reenvía a catalogos.fijarUmbralFrescura. Su 400 (valor
+// inválido) se propaga como validación.
+func (a *CatalogosHTTP) FijarUmbralFrescura(ctx context.Context, bearer string, body catclient.UmbralFrescuraEntrada) (*catclient.UmbralFrescura, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.FijarUmbralFrescuraWithResponse(ctx, body, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("FijarUmbralFrescura", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("FijarUmbralFrescura", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}

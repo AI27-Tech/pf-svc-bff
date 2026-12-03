@@ -194,6 +194,10 @@ func (m *Module) Routes(mux *http.ServeMux) {
 	// las nativas de operacion. Los handlers exigen audiencia Interna; la vista
 	// interna del viaje va en /detalle porque GET /api/v1/viajes/{id} es la vista
 	// de seguimiento del cliente.
+	// Umbral de frescura de la posición GPS (DEC-159 #16.12): lectura interna,
+	// escritura solo administrador y coordinador; reenvío a catalogos.
+	mux.Handle("GET /api/v1/parametros/frescura-posicion", protegido(http.HandlerFunc(m.handlers.ObtenerUmbralFrescura)))
+	mux.Handle("PUT /api/v1/parametros/frescura-posicion", protegido(http.HandlerFunc(m.handlers.FijarUmbralFrescura)))
 	mux.Handle("GET /api/v1/viajes/{id}/detalle", protegido(http.HandlerFunc(m.handlers.ObtenerViajeInterno)))
 	mux.Handle("PATCH /api/v1/viajes/{id}/eta", protegido(http.HandlerFunc(m.handlers.FijarEta)))
 	mux.Handle("POST /api/v1/viajes/{id}/asignacion", protegido(http.HandlerFunc(m.handlers.AsignarRecursos)))
