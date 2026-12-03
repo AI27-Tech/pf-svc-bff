@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-03 18:00 — Posiciones de la escolta en el seguimiento del cliente y umbral de frescura (DEC-159 corte D)
+
+**Para quién:** el portal del cliente y el panel interno. `seguirViaje` y `transicionarViajeCliente` devuelven `posiciones`: la última posición de cada unidad de la escolta con `orden` (1..n, «Escolta N»), `lat`, `lon`, `located_at`, `rumbo`, `velocidad` y `frescura` (`en_vivo` si la edad es menor o igual al umbral, `stale` si no). Nunca llevan `unidad_id`, `vehicle_id` ni payload. Nuevas rutas `GET` y `PUT /api/v1/parametros/frescura-posicion` (tracer.52): leen todos los roles internos, escriben solo `administrador` y `coordinador`; el cliente recibe 403.
+
+**Cambios:** pin de `api-client-go` de tracer.51 a tracer.52 (compila sin renombres). `CatalogosPort` gana `ObtenerUmbralFrescura` y `FijarUmbralFrescura`, con adaptador HTTP. Tras la composición actual, si el viaje está en `EN_EMBARQUE`, `EN_TRANSITO`, `EN_DESTINO` o `EN_DESCARGA`, el bff llama a `procesamiento.listarPosicionesViaje` con el Bearer del cliente (tracking verifica que el viaje sea de su empresa, #16.13). El umbral se cachea en el proceso `TTLUmbralFrescura` = 30 s, solo por vencimiento porque el bff no consume `catalogo.actualizado`; el PUT actualiza la caché de la réplica que lo atiende. Si el umbral no se puede leer (error, valor inválido o sin puerto de catalogos), las posiciones salen `stale`, nunca `en_vivo` (#11). Degradación: si procesamiento falla o `Deps.Procesamiento` es nil, el seguimiento responde igual sin `posiciones`, con un log sin datos sensibles. Un viaje fuera de curso no llama a procesamiento. Si procesamiento responde sin posiciones, tampoco se lee el umbral de catalogos. Cuando la lectura del umbral falla queda un log `WARN` (`bff: umbral de frescura no disponible`), para que un rechazo de catalogos al Bearer del cliente no pase en silencio como «todo stale»; el error no se cachea. `posicion` (obsoleta) no se llena: `posiciones` la reemplaza. `Deps` gana `Reloj` (nil usa `time.Now`) para pruebas.
+
+**Pendiente en otros repos:** `core` debe subir los pines de bff y catalogos y adaptar el puerto de catalogos en proceso (`internal/adapters/bff_catalogos.go`) con los dos métodos del umbral. Si catalogos rechaza la lectura con un token de Cliente, el umbral queda no disponible y toda posición sale `stale` (ver el PR).
+
+**Archivos modificados:** `bff.go`, `bff_test.go`, `go.mod`, `go.sum`, `adapters/http/{catalogos.go,catalogos_umbral_test.go}`, `internal/agregacion/{ports.go,handlers.go,posiciones_cliente.go,posiciones_cliente_test.go,catalogos_test.go}` y `CHANGELOG.md`.
+
 ## 2026-12-03 12:30 — Posiciones de la escolta de un viaje (DEC-158, DEC-159)
 
 **Para quién:** el panel interno. Nueva ruta `GET /api/v1/viajes/{id}/posiciones` (`listarPosicionesViaje`, tracer.51): la última posición de cada unidad de la escolta, sin `vehicle_id` ni payload. La leen `jefe_operativo`, `administrador`, `monitorista`, `supervisor` y `coordinador`; `reaccion`, `cotizacion`, `ejecutivo` y el cliente reciben 403. Un viaje fuera del alcance de monitorista, supervisor o coordinador responde 404.

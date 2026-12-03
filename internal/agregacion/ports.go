@@ -10,6 +10,7 @@ package agregacion
 
 import (
 	"context"
+	"time"
 
 	catclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/catalogos"
 	idclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/identidad"
@@ -340,6 +341,13 @@ type CatalogosPort interface {
 	// (200). La lectura por lote de clientes es ListarClientes con params.Ids.
 	CrearCliente(ctx context.Context, bearer string, id catclient.Id, body catclient.ClienteEntrada) (cl *catclient.Cliente, creado bool, err error)
 	ActualizarCliente(ctx context.Context, bearer string, id catclient.Id, body catclient.ClienteCambios) (*catclient.Cliente, error)
+
+	// Umbral de frescura de la posición GPS (DEC-159 #16.12, tracer.52).
+	// catalogos no revisa rol: la guarda de escritura (administrador y
+	// coordinador) es del bff. ObtenerUmbralFrescura también la usa el cálculo
+	// de frescura de seguirViaje, con el Bearer de quien consulta.
+	ObtenerUmbralFrescura(ctx context.Context, bearer string) (*catclient.UmbralFrescura, error)
+	FijarUmbralFrescura(ctx context.Context, bearer string, body catclient.UmbralFrescuraEntrada) (*catclient.UmbralFrescura, error)
 }
 
 // Deps son los puertos que los handlers necesitan. La raiz los resuelve y New
@@ -352,6 +360,9 @@ type Deps struct {
 	Reportes   ReportesPort
 	// Procesamiento es opcional: nil hace que la ruta de posiciones responda 503.
 	Procesamiento ProcesamientoPort
+	// Reloj es la fuente de tiempo de la frescura de las posiciones y de la
+	// caché del umbral. nil usa time.Now; las pruebas inyectan uno fijo.
+	Reloj func() time.Time
 }
 
 // ProcesamientoPort es la arista a procesamiento (desplegable tracking): la
