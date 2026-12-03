@@ -71,10 +71,9 @@ jobs:
       - name: Configurar acceso a modulos privados
         run: git config --global url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "https://github.com/"
       # bff solo puede importar los clientes de sus aristas salientes (operacion,
-      # catalogos, identidad, reportes, mensajeria); arch-test lo verifica contra
-      # pf-pkg-platform-go/tools/arch-test/reglas.yaml (00 regla 5). Se fija v0.1.1
-      # porque honra shared_packages y añade roles (el paquete generado que bff
-      # importa para autorizar, DEC-053); con v0.1.0 el import de roles se tomaria
-      # como arista a un servicio inexistente.
+      # catalogos, identidad, reportes, mensajeria, procesamiento); arch-test lo verifica contra
+      # pf-pkg-platform-go/tools/arch-test/reglas.yaml (00 regla 5). Se fija v0.1.12:
+      # honra shared_packages, añade roles (el paquete generado que bff importa
+      # para autorizar, DEC-053) y declara la arista bff→procesamiento (DEC-159).
       - name: arch-test
-        run: go run github.com/AI27-Tech/pf-pkg-platform-go/tools/arch-test@v0.1.1 .
+        run: go run github.com/AI27-Tech/pf-pkg-platform-go/tools/arch-test@v0.1.12 .
