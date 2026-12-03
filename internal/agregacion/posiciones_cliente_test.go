@@ -224,7 +224,7 @@ func TestUmbralFrescuraRutas(t *testing.T) {
 		c := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
 		return NewHandlers(Deps{Catalogos: c, Reloj: relojFijo}), c
 	}
-	lecturas := map[string]int{"monitorista": 200, "jefe_operativo": 200, "ejecutivo": 200, "administrador": 200, "cliente": 403}
+	lecturas := map[string]int{"monitorista": 200, "jefe_operativo": 200, "ejecutivo": 200, "administrador": 200, "reaccion": 200, "cliente": 403}
 	for rol, want := range lecturas {
 		t.Run("GET "+rol, func(t *testing.T) {
 			h, c := nuevo()
@@ -234,7 +234,7 @@ func TestUmbralFrescuraRutas(t *testing.T) {
 			}
 		})
 	}
-	escrituras := map[string]int{"administrador": 200, "coordinador": 200, "supervisor": 403, "monitorista": 403, "jefe_operativo": 403, "cliente": 403}
+	escrituras := map[string]int{"administrador": 200, "coordinador": 200, "supervisor": 403, "monitorista": 403, "jefe_operativo": 403, "reaccion": 403, "cliente": 403}
 	for rol, want := range escrituras {
 		t.Run("PUT "+rol, func(t *testing.T) {
 			h, c := nuevo()
