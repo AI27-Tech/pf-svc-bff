@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-03 12:30 — Posiciones de la escolta de un viaje (DEC-158, DEC-159)
+
+**Para quién:** el panel interno. Nueva ruta `GET /api/v1/viajes/{id}/posiciones` (`listarPosicionesViaje`, tracer.51): la última posición de cada unidad de la escolta, sin `vehicle_id` ni payload. La leen `jefe_operativo`, `administrador`, `monitorista`, `supervisor` y `coordinador`; `reaccion`, `cotizacion`, `ejecutivo` y el cliente reciben 403. Un viaje fuera del alcance de monitorista, supervisor o coordinador responde 404.
+
+**Cambios:** pin de `api-client-go` de tracer.45 a tracer.51 (sin renombres de constantes) y arch-test de CI a v0.1.12, que declara la arista bff→procesamiento. Puerto `ProcesamientoPort` con `PresupuestoProcesamiento` y adaptador HTTP `ProcesamientoHTTP`. `ListarPosicionesViaje` aplica rol (403), valida el id (400), verifica el alcance leyendo el viaje en `operacion` (404, sin llamar a procesamiento) y reenvía. Si `Deps.Procesamiento` es nil responde 503 `degradado`. `core` debe subir el pin de bff y cablear `Deps.Procesamiento` con la URL de tracking, en PR aparte.
+
+**Archivos modificados:** `bff.go`, `ports.go`, `internal/agregacion/{ports.go,flujo_interno.go,posiciones_test.go}`, `adapters/http/{procesamiento.go,procesamiento_test.go}`, `bff_test.go`, `go.mod`, `go.sum`, `.github/workflows/ci.yml`, `README.md` y `CHANGELOG.md`.
+
 ## 2026-12-01 12:00 — Solo seis roles leen los GPS (DEC-158 #1)
 
 **Para quién:** el panel interno. `listarGps` responde 403 a `cotizacion` y `ejecutivo`, que antes lo leían por tener audiencia Interna. Lo leen `jefe_operativo`, `monitorista`, `supervisor`, `coordinador`, `administrador` y `reaccion`. El cliente sigue recibiendo 403.

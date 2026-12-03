@@ -61,6 +61,9 @@ type Deps struct {
 	// Reportes es la arista a reportes: el dashboard de monitoreo (E8-T17). Los
 	// reportes salen sin recortar, con su marca de frescura (DEC-033).
 	Reportes ReportesPort
+	// Procesamiento es la arista a procesamiento: las posiciones de la escolta de
+	// un viaje (DEC-159). Opcional: si es nil, la ruta responde 503 explícito.
+	Procesamiento ProcesamientoPort
 
 	// Verificador verifica JWT localmente contra el JWKS del IdP interno
 	// (auth.NewVerifier). Nunca viaja a identidad para verificar (ADR 26).
@@ -98,6 +101,8 @@ func New(_ Pools, d Deps) (*Module, error) {
 		Mensajeria: d.Mensajeria,
 		Catalogos:  d.Catalogos,
 		Reportes:   d.Reportes,
+
+		Procesamiento: d.Procesamiento,
 	})
 	m := &Module{deps: d, handlers: h}
 
@@ -208,6 +213,9 @@ func (m *Module) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/viajes/{id}/ficha", protegido(http.HandlerFunc(m.handlers.ObtenerFicha)))
 	mux.Handle("PATCH /api/v1/viajes/{id}/ficha", protegido(http.HandlerFunc(m.handlers.GuardarFicha)))
 	mux.Handle("GET /api/v1/gps", protegido(http.HandlerFunc(m.handlers.ListarGps)))
+	// Posiciones de la escolta (DEC-159): audiencia Interna, guarda de rol y
+	// alcance verificado con operacion antes de llamar a procesamiento.
+	mux.Handle("GET /api/v1/viajes/{id}/posiciones", protegido(http.HandlerFunc(m.handlers.ListarPosicionesViaje)))
 	// /roster del Jefe Operativo y vehículos y custodios de /catalogos (tracer.39,
 	// E8-T21, DEC-142). Unidades: audiencia Interna, operacion decide el rol.
 	// Vehículos y custodios: el bff aplica la guarda de rol (catalogos no la
