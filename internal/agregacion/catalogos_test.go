@@ -43,6 +43,7 @@ type fakeCatalogos struct {
 
 	// Expediente de la organización (tracer.40).
 	orgFake
+	umbralFake
 }
 
 func (f *fakeCatalogos) ObtenerCliente(ctx context.Context, bearer string, id catclient.Id) (*catclient.Cliente, error) {
