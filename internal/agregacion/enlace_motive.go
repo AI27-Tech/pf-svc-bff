@@ -29,9 +29,10 @@ var rolesEnlaceMotive = map[roles.Rol]bool{
 	roles.RolJefeOperativo: true,
 }
 
-// maxPaginasCatalogo corta un recorrido por cursor que no termina (un cursor
-// que se repite o cicla) en vez de colgar la petición.
-const maxPaginasCatalogo = 500
+// maxPaginasCatalogo acota las llamadas a catalogos por recorrido. Catalogos
+// pagina de 50 y ~100 vehículos son 2 páginas, así que 40 cubre 2000 con holgura.
+// Un cursor repetido se corta antes, sin esperar al tope.
+const maxPaginasCatalogo = 40
 
 // enlaceMotiveVehiculo exige audiencia Interna, rol y lee el {id} del vehículo.
 // Se evalúa antes de llamar a catalogos: un rol sin permiso no distingue si el
@@ -211,12 +212,17 @@ func (h *Handlers) sugerenciasPorEconomico(ctx context.Context, bearer string, i
 			return nil, nil, errors.New("respuesta vacía")
 		}
 		return p.Items, p.CursorSiguiente, nil
-	}, func(e catclient.EnlaceMotive) { enlazados[e.VehiculoId] = true })
+	}, func(e catclient.EnlaceMotive) {
+		if e.VigenteHasta == nil { // un enlace cerrado no ocupa al vehículo
+			enlazados[e.VehiculoId] = true
+		}
+	})
 	if err != nil {
 		slog.WarnContext(ctx, "bff: sin sugerencias de enlace, enlaces vigentes no disponibles", slog.Any("error", err))
 		return nil
 	}
 	out := map[string][]bffclient.SugerenciaEnlaceMotive{}
+	vistos := map[catclient.Id]bool{} // una inserción durante la paginación puede repetir un vehículo
 	err = recorrerPaginas(func(cursor *string) ([]catclient.Vehiculo, *string, error) {
 		p, err := h.deps.Catalogos.ListarVehiculos(ctx, bearer, catclient.ListarVehiculosParams{Cursor: cursor})
 		if err != nil {
@@ -227,9 +233,10 @@ func (h *Handlers) sugerenciasPorEconomico(ctx context.Context, bearer string, i
 		}
 		return p.Items, p.CursorSiguiente, nil
 	}, func(v catclient.Vehiculo) {
-		if v.Estado != catclient.VehiculoEstadoActiva || v.Economico == nil || enlazados[v.Id] {
+		if v.Estado != catclient.VehiculoEstadoActiva || v.Economico == nil || enlazados[v.Id] || vistos[v.Id] {
 			return
 		}
+		vistos[v.Id] = true
 		if k := claveEconomico(*v.Economico); claves[k] {
 			out[k] = append(out[k], bffclient.SugerenciaEnlaceMotive{VehiculoId: v.Id, Economico: *v.Economico})
 		}
@@ -242,9 +249,11 @@ func (h *Handlers) sugerenciasPorEconomico(ctx context.Context, bearer string, i
 }
 
 // recorrerPaginas pide páginas hasta que el cursor siguiente sea nulo o vacío y
-// pasa cada elemento a cada. Falla si superan maxPaginasCatalogo.
+// pasa cada elemento a cada. Falla si el cursor siguiente ya se pidió (repetido
+// o ciclo) o si superan maxPaginasCatalogo.
 func recorrerPaginas[T any](pagina func(cursor *string) ([]T, *string, error), cada func(T)) error {
 	var cursor *string
+	pedidos := map[string]bool{}
 	for i := 0; i < maxPaginasCatalogo; i++ {
 		items, sig, err := pagina(cursor)
 		if err != nil {
@@ -256,6 +265,10 @@ func recorrerPaginas[T any](pagina func(cursor *string) ([]T, *string, error), c
 		if sig == nil || *sig == "" {
 			return nil
 		}
+		if pedidos[*sig] {
+			return errors.New("el cursor se repite")
+		}
+		pedidos[*sig] = true
 		cursor = sig
 	}
 	return errors.New("el cursor no termina")

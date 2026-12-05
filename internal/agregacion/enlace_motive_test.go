@@ -14,6 +14,7 @@ import (
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
 	catclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/catalogos"
 	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
+	"github.com/AI27-Tech/pf-pkg-platform-go/auth"
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/google/uuid"
 )
@@ -437,5 +438,123 @@ func TestSinEnlazarFallaProcesamiento(t *testing.T) {
 	h := NewHandlers(Deps{Catalogos: cat})
 	if rec := peticionRol(t, h.ListarVehiculosMotiveSinEnlazar, http.MethodGet, "/", "", "", "administrador"); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("sin procesamiento: %d", rec.Code)
+	}
+}
+
+// TestEnlaceMotiveGuardaConClaimsExplicitos: la audiencia no se deriva del rol.
+// Cliente con un rol permitido, rol interno desconocido o vacío y sin claims no
+// pasan, y el 403/401 gana sobre un id o cuerpo inválidos sin llamar aguas abajo.
+func TestEnlaceMotiveGuardaConClaimsExplicitos(t *testing.T) {
+	casos := []struct {
+		nombre string
+		claims *auth.Claims
+		status int
+	}{
+		{"cliente con administrador", &auth.Claims{Rol: "administrador", Audiencia: auth.AudienciaCliente}, 403},
+		{"cliente con coordinador", &auth.Claims{Rol: "coordinador", Audiencia: auth.AudienciaCliente}, 403},
+		{"cliente con jefe_operativo", &auth.Claims{Rol: "jefe_operativo", Audiencia: auth.AudienciaCliente}, 403},
+		{"interno con rol desconocido", &auth.Claims{Rol: "inventado", Audiencia: auth.AudienciaInterno}, 403},
+		{"interno con rol vacío", &auth.Claims{Rol: "", Audiencia: auth.AudienciaInterno}, 403},
+		{"sin claims", nil, 401},
+	}
+	for _, c := range casos {
+		for _, ruta := range rutasEnlace("no-uuid") { // id inválido: el 403 debe ganar al 400
+			t.Run(c.nombre+"/"+ruta.nombre, func(t *testing.T) {
+				cat, pr := &fakeCatalogos{}, &fakeProcesamiento{}
+				h := NewHandlers(Deps{Catalogos: cat, Procesamiento: pr})
+				cuerpo := ruta.cuerpo
+				if cuerpo != "" {
+					cuerpo = `{"roto":` // cuerpo inválido
+				}
+				rec := peticionClaims(t, ruta.handler(h), ruta.metodo, "/?solo_vigentes=quizas", ruta.id, cuerpo, c.claims)
+				if rec.Code != c.status {
+					t.Fatalf("status %d, se esperaba %d: %s", rec.Code, c.status, rec.Body)
+				}
+				if llamadasCatalogo(cat) != 0 || pr.llamadasSin != 0 {
+					t.Errorf("llamadas aguas abajo: catalogos %d, procesamiento %d", llamadasCatalogo(cat), pr.llamadasSin)
+				}
+			})
+		}
+	}
+}
+
+// TestRecorridoPorCursorCorta: un cursor repetido hace como máximo 2 llamadas;
+// uno que avanza sin fin se corta en el tope.
+func TestRecorridoPorCursorCorta(t *testing.T) {
+	casos := map[string]struct {
+		sig func(c *string) string
+		max int
+	}{
+		"repetido": {func(*string) string { return "x" }, 2},
+		"ciclo": {func(c *string) string {
+			if c != nil && *c == "a" {
+				return "b"
+			}
+			return "a"
+		}, 3},
+		"sin fin": {func(*string) string { return uuid.NewString() }, maxPaginasCatalogo},
+	}
+	for nombre, c := range casos {
+		t.Run(nombre, func(t *testing.T) {
+			llamadas := 0
+			err := recorrerPaginas(func(cur *string) ([]int, *string, error) {
+				llamadas++
+				s := c.sig(cur)
+				return nil, &s, nil
+			}, func(int) {})
+			if err == nil || llamadas > c.max || llamadas < 2 {
+				t.Errorf("err %v, llamadas %d (máximo %d)", err, llamadas, c.max)
+			}
+		})
+	}
+	// De punta a punta: la petición degrada y no pasa de 2 llamadas a catalogos.
+	cat := &fakeCatalogos{enlacesPorCursor: map[string]*catclient.PaginaEnlacesMotive{
+		"": {Items: []catclient.EnlaceMotive{}, CursorSiguiente: sp("x")}, "x": {Items: []catclient.EnlaceMotive{}, CursorSiguiente: sp("x")}}}
+	pr := &fakeProcesamiento{sinEnlazar: &procclient.PaginaVehiculosMotiveVistos{Items: []procclient.VehiculoMotiveVisto{motive("m1", sp("A-1"))}}}
+	rec, cuerpo := sinEnlazar(t, cat, pr, "")
+	decodificarSin(t, rec)
+	if cat.llamadasEnlaces != 2 || !strings.Contains(cuerpo, `"sugerencias":[]`) {
+		t.Errorf("llamadas a enlaces %d (2), cuerpo %s", cat.llamadasEnlaces, cuerpo)
+	}
+}
+
+// TestSugerenciasComparacionDelEconomico (DEC-163 #5): sin distinguir
+// mayúsculas y sin espacios en los extremos; los internos no se colapsan.
+// Deduplica por vehiculo_id y descarta enlaces cerrados.
+func TestSugerenciasComparacionDelEconomico(t *testing.T) {
+	enie := veh("Ñandú-1", catclient.VehiculoEstadoActiva)
+	nbsp := veh("\u00a0N-2\u00a0", catclient.VehiculoEstadoActiva)
+	mixto := veh("aBc-3", catclient.VehiculoEstadoActiva)
+	interno := veh("B 2710", catclient.VehiculoEstadoActiva)
+	cerrado := veh("C-4", catclient.VehiculoEstadoActiva)
+	cierre := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cat := &fakeCatalogos{}
+	cat.vehiculosPorCursor = map[string]*catclient.PaginaVehiculos{
+		"":   {Items: []catclient.Vehiculo{enie, nbsp, mixto, interno, cerrado}, CursorSiguiente: sp("p2")},
+		"p2": {Items: []catclient.Vehiculo{mixto}}, // repetido por una inserción durante la paginación
+	}
+	cat.enlacesPorCursor = map[string]*catclient.PaginaEnlacesMotive{"": {Items: []catclient.EnlaceMotive{{VehiculoId: cerrado.Id, VigenteHasta: &cierre}}}}
+	pr := &fakeProcesamiento{sinEnlazar: &procclient.PaginaVehiculosMotiveVistos{Items: []procclient.VehiculoMotiveVisto{
+		motive("m1", sp("ñANDÚ-1")), motive("m2", sp("\u00a0n-2 ")), motive("m3", sp("ABC-3")),
+		motive("m4", sp("B2710")), motive("m5", sp("B  2710")), motive("m6", sp("c-4")),
+	}}}
+	rec, _ := sinEnlazar(t, cat, pr, "")
+	out := decodificarSin(t, rec)
+	quiere := []int{1, 1, 1, 0, 0, 1} // m4 y m5: los espacios internos no se colapsan
+	for i, n := range quiere {
+		if len(out.Items[i].Sugerencias) != n {
+			t.Errorf("item %d: %d sugerencias, se esperaban %d", i, len(out.Items[i].Sugerencias), n)
+		}
+	}
+}
+
+// TestCambiarEnlaceMotiveConserva409: como crear, el código del 409 sale tal cual.
+func TestCambiarEnlaceMotiveConserva409(t *testing.T) {
+	cat := &fakeCatalogos{errEnlace: platformerrors.NewConflictoCodigo("vehicle_id_ya_enlazado", "ya enlazado")}
+	rec := peticionRol(t, NewHandlers(Deps{Catalogos: cat}).CambiarEnlaceMotive, http.MethodPut, "/", uuid.NewString(), `{"vehicle_id":"M-1"}`, "administrador")
+	var e bffclient.Error
+	_ = json.Unmarshal(rec.Body.Bytes(), &e)
+	if rec.Code != 409 || e.Codigo != "vehicle_id_ya_enlazado" {
+		t.Errorf("status %d código %q", rec.Code, e.Codigo)
 	}
 }

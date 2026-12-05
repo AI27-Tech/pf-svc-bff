@@ -102,16 +102,25 @@ func (f *fakeCatalogos) ActualizarCustodio(_ context.Context, bearer string, id 
 // claims del rol dado; la audiencia sale del rol como en el IdP (DEC-054).
 func peticionRol(t *testing.T, handler http.HandlerFunc, metodo, url, id, cuerpo, rol string) *httptest.ResponseRecorder {
 	t.Helper()
+	aud := auth.AudienciaInterno
+	if rol == "cliente" {
+		aud = auth.AudienciaCliente
+	}
+	return peticionClaims(t, handler, metodo, url, id, cuerpo, &auth.Claims{SesionID: "s", Subject: "u", Rol: rol, Audiencia: aud})
+}
+
+// peticionClaims sirve la petición con los claims tal cual (nil: sin claims),
+// sin derivar la audiencia del rol.
+func peticionClaims(t *testing.T, handler http.HandlerFunc, metodo, url, id, cuerpo string, claims *auth.Claims) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest(metodo, url, bytes.NewBufferString(cuerpo))
 	req.Header.Set("Authorization", "Bearer tok-roster")
 	if id != "" {
 		req.SetPathValue("id", id)
 	}
-	aud := auth.AudienciaInterno
-	if rol == "cliente" {
-		aud = auth.AudienciaCliente
+	if claims != nil {
+		req = req.WithContext(auth.ContextWithClaims(req.Context(), claims))
 	}
-	req = req.WithContext(auth.ContextWithClaims(req.Context(), &auth.Claims{SesionID: "s", Subject: "u", Rol: rol, Audiencia: aud}))
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 	return rec
