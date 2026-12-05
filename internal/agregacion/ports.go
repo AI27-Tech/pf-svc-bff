@@ -348,6 +348,16 @@ type CatalogosPort interface {
 	// de frescura de seguirViaje, con el Bearer de quien consulta.
 	ObtenerUmbralFrescura(ctx context.Context, bearer string) (*catclient.UmbralFrescura, error)
 	FijarUmbralFrescura(ctx context.Context, bearer string, body catclient.UmbralFrescuraEntrada) (*catclient.UmbralFrescura, error)
+
+	// Enlace de vehículos de Motive (E2-T12, DEC-163, tracer.53). catalogos
+	// valida y versiona el enlace pero no revisa rol: la guarda (administrador,
+	// coordinador y jefe_operativo) es del bff. Los errores de catalogos (400,
+	// 404, 409 con su código) llegan como errores de la plataforma.
+	ObtenerEnlaceMotiveVehiculo(ctx context.Context, bearer string, vehiculoID catclient.Id) (*catclient.EnlaceMotiveVehiculo, error)
+	CrearEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id, body catclient.EnlaceMotiveEntrada) (*catclient.EnlaceMotive, error)
+	CambiarEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id, body catclient.EnlaceMotiveEntrada) (*catclient.EnlaceMotive, error)
+	QuitarEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id) error
+	ListarEnlacesMotive(ctx context.Context, bearer string, params catclient.ListarEnlacesMotiveParams) (*catclient.PaginaEnlacesMotive, error)
 }
 
 // Deps son los puertos que los handlers necesitan. La raiz los resuelve y New
@@ -374,4 +384,8 @@ type ProcesamientoPort interface {
 	// bearer del usuario viaja aguas abajo; la lista va vacía si el viaje no está
 	// en curso o no hay posiciones.
 	ListarPosicionesViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.PosicionesViaje, error)
+	// ListarVehiculosMotiveSinEnlazar reenvía a
+	// procesamiento.listarVehiculosMotiveSinEnlazar (DEC-163 #15, tracer.53). El
+	// cursor viaja tal cual en params; solo audiencia Interna, rol del bff.
+	ListarVehiculosMotiveSinEnlazar(ctx context.Context, bearer string, params procclient.ListarVehiculosMotiveSinEnlazarParams) (*procclient.PaginaVehiculosMotiveVistos, error)
 }
