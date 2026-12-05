@@ -232,6 +232,15 @@ func (m *Module) Routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/vehiculos", protegido(http.HandlerFunc(m.handlers.CrearVehiculo)))
 	mux.Handle("GET /api/v1/vehiculos/{id}", protegido(http.HandlerFunc(m.handlers.ObtenerVehiculo)))
 	mux.Handle("PATCH /api/v1/vehiculos/{id}", protegido(http.HandlerFunc(m.handlers.ActualizarVehiculo)))
+	// Enlace de vehículos de Motive (E2-T12, DEC-163): audiencia Interna y roles
+	// administrador, coordinador y jefe_operativo. Las cinco primeras reenvían a
+	// catalogos; «sin enlazar» a procesamiento, con sugerencias por económico.
+	mux.Handle("GET /api/v1/vehiculos/{id}/enlace-motive", protegido(http.HandlerFunc(m.handlers.ObtenerEnlaceMotiveVehiculo)))
+	mux.Handle("POST /api/v1/vehiculos/{id}/enlace-motive", protegido(http.HandlerFunc(m.handlers.CrearEnlaceMotive)))
+	mux.Handle("PUT /api/v1/vehiculos/{id}/enlace-motive", protegido(http.HandlerFunc(m.handlers.CambiarEnlaceMotive)))
+	mux.Handle("DELETE /api/v1/vehiculos/{id}/enlace-motive", protegido(http.HandlerFunc(m.handlers.QuitarEnlaceMotive)))
+	mux.Handle("GET /api/v1/enlaces-motive", protegido(http.HandlerFunc(m.handlers.ListarEnlacesMotive)))
+	mux.Handle("GET /api/v1/vehiculos-motive/sin-enlazar", protegido(http.HandlerFunc(m.handlers.ListarVehiculosMotiveSinEnlazar)))
 	mux.Handle("GET /api/v1/custodios", protegido(http.HandlerFunc(m.handlers.ListarCustodios)))
 	mux.Handle("POST /api/v1/custodios", protegido(http.HandlerFunc(m.handlers.CrearCustodio)))
 	mux.Handle("GET /api/v1/custodios/{id}", protegido(http.HandlerFunc(m.handlers.ObtenerCustodio)))

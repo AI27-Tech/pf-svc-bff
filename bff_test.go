@@ -99,6 +99,13 @@ var operacionesFaseA = []rutaContrato{
 	{"crearVehiculo", http.MethodPost, "/api/v1/vehiculos", true},
 	{"obtenerVehiculo", http.MethodGet, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000", true},
 	{"actualizarVehiculo", http.MethodPatch, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000", true},
+	// Enlace de vehículos de Motive (tracer.53, DEC-163).
+	{"obtenerEnlaceMotiveVehiculo", http.MethodGet, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000/enlace-motive", true},
+	{"crearEnlaceMotive", http.MethodPost, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000/enlace-motive", true},
+	{"cambiarEnlaceMotive", http.MethodPut, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000/enlace-motive", true},
+	{"quitarEnlaceMotive", http.MethodDelete, "/api/v1/vehiculos/00000000-0000-0000-0000-000000000000/enlace-motive", true},
+	{"listarEnlacesMotive", http.MethodGet, "/api/v1/enlaces-motive", true},
+	{"listarVehiculosMotiveSinEnlazar", http.MethodGet, "/api/v1/vehiculos-motive/sin-enlazar", true},
 	{"listarCustodios", http.MethodGet, "/api/v1/custodios", true},
 	{"crearCustodio", http.MethodPost, "/api/v1/custodios", true},
 	{"obtenerCustodio", http.MethodGet, "/api/v1/custodios/00000000-0000-0000-0000-000000000000", true},

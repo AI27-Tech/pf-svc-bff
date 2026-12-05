@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-04 18:05 — Enlace de vehículos de Motive en el panel (E2-T12 PR 5a, DEC-163)
+
+**Para quién:** el panel interno. Seis rutas nuevas, solo audiencia Interna y solo `administrador`, `coordinador` y `jefe_operativo` (DEC-163 #3); el resto de los roles internos y el cliente reciben 403 sin que el bff llame a catalogos ni a procesamiento: `GET`, `POST`, `PUT` y `DELETE /api/v1/vehiculos/{id}/enlace-motive`, `GET /api/v1/enlaces-motive` y `GET /api/v1/vehiculos-motive/sin-enlazar`.
+
+**Cambios:** pin de `api-client-go` de tracer.52 a tracer.53 (compila sin renombres). `CatalogosPort` gana `ObtenerEnlaceMotiveVehiculo`, `CrearEnlaceMotive`, `CambiarEnlaceMotive`, `QuitarEnlaceMotive` y `ListarEnlacesMotive`; `ProcesamientoPort` gana `ListarVehiculosMotiveSinEnlazar`, ambos con adaptador HTTP. Las cinco rutas de catalogos reenvían cuerpo, Bearer y códigos (201 crear, 200 cambiar y obtener, 204 quitar; 400, 404 y 409 con su código de máquina). El bff no calcula la unidad ni valida el enlace. «Sin enlazar» pasa el cursor tal cual a procesamiento y agrega a cada elemento `sugerencias`: los vehículos activos del catálogo, sin enlace vigente, cuyo `economico` coincide con el `number` de Motive sin distinguir mayúsculas ni espacios en los extremos (regla del bff, no del contrato). Con económicos repetidos devuelve todas las coincidencias; sin `number` o sin coincidencia, `[]` y nunca `null`. El catálogo de vehículos y los enlaces vigentes se recorren hasta agotar el cursor una sola vez por petición, y solo si algún elemento trae `number`. Si catalogos falla (o un cursor no termina tras 500 páginas) la lista sale con `sugerencias: []` y 200; si falla procesamiento, error de dependencia.
+
+**Pendiente en otros repos:** `core` debe subir los pines de bff y catalogos y adaptar en proceso los seis métodos nuevos (cinco de `CatalogosPort`, uno de `ProcesamientoPort`).
+
+**Archivos modificados:** `bff.go`, `bff_test.go`, `go.mod`, `go.sum`, `adapters/http/{catalogos.go,procesamiento.go,enlace_motive_test.go}`, `internal/agregacion/{ports.go,enlace_motive.go,enlace_motive_test.go,catalogos_test.go,posiciones_test.go,roster_test.go}` y `CHANGELOG.md`.
+
 ## 2026-12-03 18:00 — Posiciones de la escolta en el seguimiento del cliente y umbral de frescura (DEC-159 corte D)
 
 **Para quién:** el portal del cliente y el panel interno. `seguirViaje` y `transicionarViajeCliente` devuelven `posiciones`: la última posición de cada unidad de la escolta con `orden` (1..n, «Escolta N»), `lat`, `lon`, `located_at`, `rumbo`, `velocidad` y `frescura` (`en_vivo` si la edad es menor o igual al umbral, `stale` si no). Nunca llevan `unidad_id`, `vehicle_id` ni payload. Nuevas rutas `GET` y `PUT /api/v1/parametros/frescura-posicion` (tracer.52): leen todos los roles internos, escriben solo `administrador` y `coordinador`; el cliente recibe 403.

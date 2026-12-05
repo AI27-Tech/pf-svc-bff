@@ -55,6 +55,10 @@ func (f *fakeCatalogos) recurso(metodo, bearer string, recibio any) {
 
 func (f *fakeCatalogos) ListarVehiculos(_ context.Context, bearer string, params catclient.ListarVehiculosParams) (*catclient.PaginaVehiculos, error) {
 	f.recurso("ListarVehiculos", bearer, params)
+	if f.vehiculosPorCursor != nil {
+		f.llamadasVehiculos++
+		return f.vehiculosPorCursor[cursorClave(params.Cursor)], f.errListaVehiculos
+	}
 	if params.Ids != nil {
 		// Lectura por lote: lo que no está en vehiculos se omite, como catalogos.
 		f.lotesVehiculos = append(f.lotesVehiculos, *params.Ids)
