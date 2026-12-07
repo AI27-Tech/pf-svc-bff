@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
 	catclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/catalogos"
@@ -512,13 +513,20 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 		escribirError(w, err)
 		return
 	}
-	escribirJSON(w, http.StatusOK, aPosicionesViaje(*pos))
+	var umbral time.Duration
+	var hayUmbral bool
+	if len(pos.Posiciones) > 0 { // sin posiciones no hay movimiento que calcular ni umbral que leer
+		umbral, hayUmbral = h.umbralFrescura(r.Context(), bearer)
+	}
+	escribirJSON(w, http.StatusOK, aPosicionesViaje(*pos, h.deps.Reloj(), umbral, hayUmbral))
 }
 
 // aPosicionesViaje traduce la respuesta de procesamiento a la forma del schema
 // de bff. Los campos son los mismos; no se copia vehicle_id ni payload (el
-// contrato de procesamiento ya no los trae).
-func aPosicionesViaje(p procclient.PosicionesViaje) bffclient.PosicionesViaje {
+// contrato de procesamiento ya no los trae). `direccion` se reenvía tal como
+// llega (puede ser nil) y no se escribe en logs ni en errores (DEC-165 #5);
+// `movimiento` lo calcula el bff.
+func aPosicionesViaje(p procclient.PosicionesViaje, ahora time.Time, umbral time.Duration, hayUmbral bool) bffclient.PosicionesViaje {
 	out := bffclient.PosicionesViaje{ViajeId: p.ViajeId, Posiciones: make([]bffclient.PosicionUnidad, 0, len(p.Posiciones))}
 	for _, x := range p.Posiciones {
 		out.Posiciones = append(out.Posiciones, bffclient.PosicionUnidad{
@@ -532,6 +540,8 @@ func aPosicionesViaje(p procclient.PosicionesViaje) bffclient.PosicionesViaje {
 			Rumbo:          x.Rumbo,
 			Velocidad:      x.Velocidad,
 			EstadoVehiculo: x.EstadoVehiculo,
+			Direccion:      x.Direccion,
+			Movimiento:     movimiento(x.EstadoVehiculo, x.Velocidad, ahora.Sub(x.LocatedAt), umbral, hayUmbral),
 		})
 	}
 	return out

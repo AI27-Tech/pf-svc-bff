@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-07 13:00 — Movimiento de la escolta y dirección en el panel (E2-T13 PR 3, DEC-165)
+
+**Para quién:** el portal del cliente y el panel interno. `posiciones` del seguimiento del cliente y `listarPosicionesViaje` (panel) añaden `movimiento` (`en_marcha`, `detenido`, `estacionado`, `sin_senal`), aparte de `frescura`, que no cambia. El panel además recibe `direccion` (texto legible o `null`). El cliente nunca recibe `direccion` ni `estado_vehiculo`.
+
+**Cambios:** pin de `api-client-go` de tracer.53 a tracer.54 (compila sin renombres; constantes nuevas `MovimientoEnMarcha`, `MovimientoDetenido`, `MovimientoEstacionado` y `MovimientoSinSenal`). Función pura `movimiento` en `internal/agregacion/movimiento.go` con la tabla de 30 combinaciones de `MovimientoEscolta` (bff.yaml) y su orden de evaluación: 1) `off` con velocidad 0 es `estacionado`, con cualquier antigüedad; 2) sin umbral se omite; 3) fuera del umbral es `sin_senal`; 4) `moving` o velocidad > 0 es `en_marcha`; 5) velocidad 0 es `detenido`; 6) el resto se omite. Dentro del umbral es antigüedad <= umbral, el mismo borde de `frescura`. El estado se compara en minúsculas y sin espacios en los extremos; lo desconocido cuenta como ausente. La tolerancia de ruido de velocidad es la constante `toleranciaVelocidad` = 0 (la API de Motive reporta 0 al estar parado). Una velocidad negativa se trata como nula (fuera de la tabla). Usa el umbral y la caché de `frescura`, sin cambiarlos. Si Catalogos falla, la respuesta sale igual con `movimiento` solo en `estacionado`. El panel lee el umbral con el Bearer de quien consulta y solo si hay posiciones; mismos roles que antes. `direccion` se reenvía tal cual llega y no entra a logs ni a errores.
+
+**Pendiente en otros repos:** `core` debe subir el pin de bff y de `api-client-go` en otro PR. No hay métodos nuevos en los puertos, por lo que sus adaptadores no cambian.
+
+**Archivos modificados:** `go.mod`, `go.sum`, `internal/agregacion/{movimiento.go,movimiento_test.go,movimiento_handlers_test.go,posiciones_cliente.go,flujo_interno.go}` y `CHANGELOG.md`.
+
 ## 2026-12-04 18:05 — Enlace de vehículos de Motive en el panel (E2-T12 PR 5a, DEC-163)
 
 **Para quién:** el panel interno. Seis rutas nuevas, solo audiencia Interna y solo `administrador`, `coordinador` y `jefe_operativo` (DEC-163 #3); el resto de los roles internos y el cliente reciben 403 sin que el bff llame a catalogos ni a procesamiento: `GET`, `POST`, `PUT` y `DELETE /api/v1/vehiculos/{id}/enlace-motive`, `GET /api/v1/enlaces-motive` y `GET /api/v1/vehiculos-motive/sin-enlazar`.
