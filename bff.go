@@ -198,6 +198,9 @@ func (m *Module) Routes(mux *http.ServeMux) {
 	// escritura solo administrador y coordinador; reenvío a catalogos.
 	mux.Handle("GET /api/v1/parametros/frescura-posicion", protegido(http.HandlerFunc(m.handlers.ObtenerUmbralFrescura)))
 	mux.Handle("PUT /api/v1/parametros/frescura-posicion", protegido(http.HandlerFunc(m.handlers.FijarUmbralFrescura)))
+	// Tiempo de alerta de pérdida de señal (DEC-166 #5): mismas reglas.
+	mux.Handle("GET /api/v1/parametros/alerta-sin-senal", protegido(http.HandlerFunc(m.handlers.ObtenerUmbralAlertaSinSenal)))
+	mux.Handle("PUT /api/v1/parametros/alerta-sin-senal", protegido(http.HandlerFunc(m.handlers.FijarUmbralAlertaSinSenal)))
 	mux.Handle("GET /api/v1/viajes/{id}/detalle", protegido(http.HandlerFunc(m.handlers.ObtenerViajeInterno)))
 	mux.Handle("PATCH /api/v1/viajes/{id}/eta", protegido(http.HandlerFunc(m.handlers.FijarEta)))
 	mux.Handle("POST /api/v1/viajes/{id}/asignacion", protegido(http.HandlerFunc(m.handlers.AsignarRecursos)))

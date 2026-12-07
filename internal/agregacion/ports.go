@@ -349,6 +349,12 @@ type CatalogosPort interface {
 	ObtenerUmbralFrescura(ctx context.Context, bearer string) (*catclient.UmbralFrescura, error)
 	FijarUmbralFrescura(ctx context.Context, bearer string, body catclient.UmbralFrescuraEntrada) (*catclient.UmbralFrescura, error)
 
+	// Tiempo de alerta de pérdida de señal (E2-T14, DEC-166 #5, tracer.55).
+	// Misma regla que el umbral de frescura: catalogos no revisa rol y la guarda
+	// de escritura (administrador y coordinador) es del bff.
+	ObtenerUmbralAlertaSinSenal(ctx context.Context, bearer string) (*catclient.UmbralAlertaSinSenal, error)
+	FijarUmbralAlertaSinSenal(ctx context.Context, bearer string, body catclient.UmbralAlertaSinSenalEntrada) (*catclient.UmbralAlertaSinSenal, error)
+
 	// Enlace de vehículos de Motive (E2-T12, DEC-163, tracer.53). catalogos
 	// valida y versiona el enlace pero no revisa rol: la guarda (administrador,
 	// coordinador y jefe_operativo) es del bff. Los errores de catalogos (400,

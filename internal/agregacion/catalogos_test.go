@@ -14,6 +14,7 @@ import (
 
 // fakeCatalogos devuelve respuestas fijas y registra el bearer recibido.
 type fakeCatalogos struct {
+	alertaFake
 	tiposServicio  *catclient.PaginaValoresCatalogo
 	bearerRecibido string
 	err            error
