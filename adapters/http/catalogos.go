@@ -267,3 +267,81 @@ func (a *CatalogosHTTP) FijarUmbralFrescura(ctx context.Context, bearer string, 
 	}
 	return resp.JSON200, nil
 }
+
+// ObtenerEnlaceMotiveVehiculo reenvía a catalogos.obtenerEnlaceMotiveVehiculo
+// (DEC-163): el enlace vigente (null si no hay) y su historia.
+func (a *CatalogosHTTP) ObtenerEnlaceMotiveVehiculo(ctx context.Context, bearer string, vehiculoID catclient.Id) (*catclient.EnlaceMotiveVehiculo, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ObtenerEnlaceMotiveVehiculoWithResponse(ctx, vehiculoID, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ObtenerEnlaceMotiveVehiculo", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ObtenerEnlaceMotiveVehiculo", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
+
+// CrearEnlaceMotive reenvía a catalogos.crearEnlaceMotive (201). Su 409 conserva
+// el código de máquina.
+func (a *CatalogosHTTP) CrearEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id, body catclient.EnlaceMotiveEntrada) (*catclient.EnlaceMotive, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.CrearEnlaceMotiveWithResponse(ctx, vehiculoID, body, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("CrearEnlaceMotive", err)
+	}
+	if resp.JSON201 == nil {
+		return nil, errores.DeRespuesta("CrearEnlaceMotive", resp.StatusCode(), codigoCatalogos409(resp.JSON409))
+	}
+	return resp.JSON201, nil
+}
+
+// CambiarEnlaceMotive reenvía a catalogos.cambiarEnlaceMotive (200).
+func (a *CatalogosHTTP) CambiarEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id, body catclient.EnlaceMotiveEntrada) (*catclient.EnlaceMotive, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.CambiarEnlaceMotiveWithResponse(ctx, vehiculoID, body, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("CambiarEnlaceMotive", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeRespuesta("CambiarEnlaceMotive", resp.StatusCode(), codigoCatalogos409(resp.JSON409))
+	}
+	return resp.JSON200, nil
+}
+
+// QuitarEnlaceMotive reenvía a catalogos.quitarEnlaceMotive: 204 es éxito.
+func (a *CatalogosHTTP) QuitarEnlaceMotive(ctx context.Context, bearer string, vehiculoID catclient.Id) error {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.QuitarEnlaceMotiveWithResponse(ctx, vehiculoID, conBearerCatalogos(bearer))
+	if err != nil {
+		return errores.DeTransporte("QuitarEnlaceMotive", err)
+	}
+	if resp.StatusCode() != http.StatusNoContent {
+		return errores.DeStatus("QuitarEnlaceMotive", resp.StatusCode())
+	}
+	return nil
+}
+
+// ListarEnlacesMotive reenvía a catalogos.listarEnlacesMotive, paginado por
+// cursor (orden por enlace_id).
+func (a *CatalogosHTTP) ListarEnlacesMotive(ctx context.Context, bearer string, params catclient.ListarEnlacesMotiveParams) (*catclient.PaginaEnlacesMotive, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ListarEnlacesMotiveWithResponse(ctx, &params, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ListarEnlacesMotive", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ListarEnlacesMotive", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}

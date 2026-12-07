@@ -61,3 +61,19 @@ func (a *ProcesamientoHTTP) ListarPosicionesViaje(ctx context.Context, bearer st
 	}
 	return resp.JSON200, nil
 }
+
+// ListarVehiculosMotiveSinEnlazar reenvía a
+// procesamiento.listarVehiculosMotiveSinEnlazar (DEC-163 #15).
+func (a *ProcesamientoHTTP) ListarVehiculosMotiveSinEnlazar(ctx context.Context, bearer string, params procclient.ListarVehiculosMotiveSinEnlazarParams) (*procclient.PaginaVehiculosMotiveVistos, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ListarVehiculosMotiveSinEnlazarWithResponse(ctx, &params, conBearerProcesamiento(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ListarVehiculosMotiveSinEnlazar", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ListarVehiculosMotiveSinEnlazar", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
