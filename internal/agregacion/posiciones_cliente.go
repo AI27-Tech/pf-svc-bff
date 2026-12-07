@@ -115,10 +115,12 @@ func (h *Handlers) vistaSeguimiento(ctx context.Context, bearer string, id uuid.
 		if hayUmbral && ahora.Sub(p.LocatedAt) <= umbral {
 			fr = bffclient.EnVivo
 		}
-		// Se copian solo los campos del contrato: nunca unidad_id ni payload.
+		// Se copian solo los campos del contrato: nunca unidad_id, payload, direccion
+		// ni estado_vehiculo (este último solo alimenta `movimiento`).
 		out = append(out, bffclient.PosicionEscoltaCliente{
 			Orden: i + 1, Lat: p.Lat, Lon: p.Lon, LocatedAt: p.LocatedAt,
 			Rumbo: p.Rumbo, Velocidad: p.Velocidad, Frescura: fr,
+			Movimiento: movimiento(p.EstadoVehiculo, p.Velocidad, ahora.Sub(p.LocatedAt), umbral, hayUmbral),
 		})
 	}
 	v.Posiciones = &out
