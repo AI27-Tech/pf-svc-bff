@@ -16,6 +16,7 @@ import (
 // fakeProcesamiento es el doble de procesamiento: registra las llamadas y el
 // Bearer para afirmar que un 403 o un 404 nunca lo alcanzan.
 type fakeProcesamiento struct {
+	sinEnlazarFake
 	resp     *procclient.PosicionesViaje
 	err      error
 	llamadas int
