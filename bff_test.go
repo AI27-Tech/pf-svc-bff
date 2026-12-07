@@ -90,6 +90,8 @@ var operacionesFaseA = []rutaContrato{
 	// Umbral de frescura de la posición GPS (tracer.52, DEC-159 #16.12).
 	{"obtenerUmbralFrescura", http.MethodGet, "/api/v1/parametros/frescura-posicion", true},
 	{"fijarUmbralFrescura", http.MethodPut, "/api/v1/parametros/frescura-posicion", true},
+	{"obtenerUmbralAlertaSinSenal", http.MethodGet, "/api/v1/parametros/alerta-sin-senal", true},
+	{"fijarUmbralAlertaSinSenal", http.MethodPut, "/api/v1/parametros/alerta-sin-senal", true},
 	// /roster y vehículos y custodios de /catalogos (tracer.39, E8-T21).
 	{"crearUnidad", http.MethodPost, "/api/v1/unidades", true},
 	{"obtenerUnidad", http.MethodGet, "/api/v1/unidades/00000000-0000-0000-0000-000000000000", true},

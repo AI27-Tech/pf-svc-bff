@@ -268,6 +268,37 @@ func (a *CatalogosHTTP) FijarUmbralFrescura(ctx context.Context, bearer string, 
 	return resp.JSON200, nil
 }
 
+// ObtenerUmbralAlertaSinSenal reenvía a catalogos.obtenerUmbralAlertaSinSenal (DEC-166 #5).
+func (a *CatalogosHTTP) ObtenerUmbralAlertaSinSenal(ctx context.Context, bearer string) (*catclient.UmbralAlertaSinSenal, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ObtenerUmbralAlertaSinSenalWithResponse(ctx, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ObtenerUmbralAlertaSinSenal", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ObtenerUmbralAlertaSinSenal", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
+
+// FijarUmbralAlertaSinSenal reenvía a catalogos.fijarUmbralAlertaSinSenal. Su
+// 400 (valor inválido) se propaga como validación.
+func (a *CatalogosHTTP) FijarUmbralAlertaSinSenal(ctx context.Context, bearer string, body catclient.UmbralAlertaSinSenalEntrada) (*catclient.UmbralAlertaSinSenal, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.FijarUmbralAlertaSinSenalWithResponse(ctx, body, conBearerCatalogos(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("FijarUmbralAlertaSinSenal", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("FijarUmbralAlertaSinSenal", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
+
 // ObtenerEnlaceMotiveVehiculo reenvía a catalogos.obtenerEnlaceMotiveVehiculo
 // (DEC-163): el enlace vigente (null si no hay) y su historia.
 func (a *CatalogosHTTP) ObtenerEnlaceMotiveVehiculo(ctx context.Context, bearer string, vehiculoID catclient.Id) (*catclient.EnlaceMotiveVehiculo, error) {

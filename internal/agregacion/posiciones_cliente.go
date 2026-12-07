@@ -166,6 +166,43 @@ func (h *Handlers) FijarUmbralFrescura(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusOK, u)
 }
 
+// ObtenerUmbralAlertaSinSenal reenvía a catalogos.obtenerUmbralAlertaSinSenal
+// (DEC-166 #5). Solo audiencia Interna; el Cliente nunca lo recibe. Sin caché:
+// el bff no usa este valor, solo lo reenvía.
+func (h *Handlers) ObtenerUmbralAlertaSinSenal(w http.ResponseWriter, r *http.Request) {
+	const op = "obtenerUmbralAlertaSinSenal"
+	if !h.soloInterno(w, r, op) {
+		return
+	}
+	u, err := h.deps.Catalogos.ObtenerUmbralAlertaSinSenal(r.Context(), r.Header.Get("Authorization"))
+	if err != nil {
+		escribirError(w, err)
+		return
+	}
+	escribirJSON(w, http.StatusOK, u)
+}
+
+// FijarUmbralAlertaSinSenal reenvía a catalogos.fijarUmbralAlertaSinSenal. Solo
+// administrador y coordinador, evaluado antes de llamar a catalogos. La
+// validación del valor es de catalogos y su 400 se propaga.
+func (h *Handlers) FijarUmbralAlertaSinSenal(w http.ResponseWriter, r *http.Request) {
+	const op = "fijarUmbralAlertaSinSenal"
+	if !h.soloInterno(w, r, op) || !h.soloRoles(w, r, op, rolesEscrituraUmbral) {
+		return
+	}
+	var cuerpo catclient.UmbralAlertaSinSenalEntrada
+	if err := decodificar(r, &cuerpo); err != nil {
+		escribirError(w, err)
+		return
+	}
+	u, err := h.deps.Catalogos.FijarUmbralAlertaSinSenal(r.Context(), r.Header.Get("Authorization"), cuerpo)
+	if err != nil {
+		escribirError(w, err)
+		return
+	}
+	escribirJSON(w, http.StatusOK, u)
+}
+
 func (h *Handlers) cachearUmbral(u *catclient.UmbralFrescura) {
 	if u != nil && u.UmbralSegundos >= 1 {
 		h.umbral.guardar(time.Duration(u.UmbralSegundos)*time.Second, h.deps.Reloj())
