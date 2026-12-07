@@ -45,6 +45,31 @@ func (f *umbralFake) FijarUmbralFrescura(_ context.Context, bearer string, body 
 	return &catclient.UmbralFrescura{UmbralSegundos: body.UmbralSegundos}, nil
 }
 
+// alertaFake es el doble del tiempo de alerta de pérdida de señal (DEC-166 #5).
+type alertaFake struct {
+	alerta      *catclient.UmbralAlertaSinSenal
+	alertaErr   error
+	lecturasA   int
+	escriturasA int
+	bearerA     string
+	entradaA    catclient.UmbralAlertaSinSenalEntrada
+}
+
+func (f *alertaFake) ObtenerUmbralAlertaSinSenal(_ context.Context, bearer string) (*catclient.UmbralAlertaSinSenal, error) {
+	f.lecturasA++
+	f.bearerA = bearer
+	return f.alerta, f.alertaErr
+}
+
+func (f *alertaFake) FijarUmbralAlertaSinSenal(_ context.Context, bearer string, body catclient.UmbralAlertaSinSenalEntrada) (*catclient.UmbralAlertaSinSenal, error) {
+	f.escriturasA++
+	f.bearerA, f.entradaA = bearer, body
+	if f.alertaErr != nil {
+		return nil, f.alertaErr
+	}
+	return &catclient.UmbralAlertaSinSenal{UmbralSegundos: body.UmbralSegundos}, nil
+}
+
 var ahoraFijo = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
 func relojFijo() time.Time { return ahoraFijo }
@@ -304,6 +329,50 @@ func TestFijarUmbralPropagaElRechazoDeCatalogos(t *testing.T) {
 	c := &fakeCatalogos{umbralFake: umbralFake{umbralErr: platformerrors.NewValidacion("umbral_segundos debe ser >= 1")}}
 	h := NewHandlers(Deps{Catalogos: c, Reloj: relojFijo})
 	rec := peticionRol(t, h.FijarUmbralFrescura, http.MethodPut, "/", "", `{"umbral_segundos":0}`, "administrador")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, se esperaba 400: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestUmbralAlertaSinSenalRutas: lectura interna para todo rol interno, 403 al
+// cliente; escritura solo administrador y coordinador, sin llamar a catalogos
+// cuando el rol no alcanza, con Bearer y cuerpo reenviados.
+func TestUmbralAlertaSinSenalRutas(t *testing.T) {
+	nuevo := func() (*Handlers, *fakeCatalogos) {
+		c := &fakeCatalogos{alertaFake: alertaFake{alerta: &catclient.UmbralAlertaSinSenal{UmbralSegundos: 60}}}
+		return NewHandlers(Deps{Catalogos: c, Reloj: relojFijo}), c
+	}
+	lecturas := map[string]int{"monitorista": 200, "supervisor": 200, "jefe_operativo": 200, "ejecutivo": 200, "administrador": 200, "reaccion": 200, "cliente": 403}
+	for rol, want := range lecturas {
+		t.Run("GET "+rol, func(t *testing.T) {
+			h, c := nuevo()
+			rec := peticionRol(t, h.ObtenerUmbralAlertaSinSenal, http.MethodGet, "/", "", "", rol)
+			if rec.Code != want || (want == 403) != (c.lecturasA == 0) {
+				t.Fatalf("status %d (se esperaba %d), lecturas %d", rec.Code, want, c.lecturasA)
+			}
+		})
+	}
+	escrituras := map[string]int{"administrador": 200, "coordinador": 200, "supervisor": 403, "monitorista": 403, "jefe_operativo": 403, "reaccion": 403, "cliente": 403}
+	for rol, want := range escrituras {
+		t.Run("PUT "+rol, func(t *testing.T) {
+			h, c := nuevo()
+			rec := peticionRol(t, h.FijarUmbralAlertaSinSenal, http.MethodPut, "/", "", `{"umbral_segundos":90}`, rol)
+			if rec.Code != want {
+				t.Fatalf("status %d, se esperaba %d: %s", rec.Code, want, rec.Body)
+			}
+			if (want == 200) != (c.escriturasA == 1) || (want == 200 && c.entradaA.UmbralSegundos != 90) {
+				t.Fatalf("escrituras %d, entrada %+v", c.escriturasA, c.entradaA)
+			}
+		})
+	}
+}
+
+// TestFijarUmbralAlertaSinSenalPropagaElRechazoDeCatalogos: el 400 de
+// catalogos llega tal cual al llamador.
+func TestFijarUmbralAlertaSinSenalPropagaElRechazoDeCatalogos(t *testing.T) {
+	c := &fakeCatalogos{alertaFake: alertaFake{alertaErr: platformerrors.NewValidacion("umbral_segundos debe ser >= 1")}}
+	h := NewHandlers(Deps{Catalogos: c, Reloj: relojFijo})
+	rec := peticionRol(t, h.FijarUmbralAlertaSinSenal, http.MethodPut, "/", "", `{"umbral_segundos":0}`, "administrador")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, se esperaba 400: %s", rec.Code, rec.Body)
 	}
