@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-07 16:00 — Tiempo de alerta de pérdida de señal en el panel (E2-T14, DEC-166)
+
+**Para quién:** el panel interno. Rutas nuevas `GET` y `PUT /api/v1/parametros/alerta-sin-senal`: leen todos los roles internos, escriben solo `administrador` y `coordinador`; el cliente recibe 403. Mismas reglas que `frescura-posicion`.
+
+**Cambios:** pin de `api-client-go` de tracer.54 a tracer.55 (compila sin renombres). `CatalogosPort` gana `ObtenerUmbralAlertaSinSenal` y `FijarUmbralAlertaSinSenal`, con su adaptador HTTP. El rol de escritura se evalúa antes de llamar a catalogos; el 400 de catalogos por valor inválido (entero >= 1) se propaga tal cual. Sin caché: el bff solo reenvía el valor, no lo usa. No cambia `frescura-posicion`.
+
+**Pendiente en otros repos:** `core` debe subir el pin de bff y de `api-client-go` en otro PR.
+
+**Archivos modificados:** `go.mod`, `go.sum`, `bff.go`, `internal/agregacion/{ports.go,posiciones_cliente.go}`, `adapters/http/catalogos.go`, pruebas y `CHANGELOG.md`.
+
 ## 2026-12-07 13:00 — Movimiento de la escolta y dirección en el panel (E2-T13 PR 3, DEC-165)
 
 **Para quién:** el portal del cliente y el panel interno. `posiciones` del seguimiento del cliente y `listarPosicionesViaje` (panel) añaden `movimiento` (`en_marcha`, `detenido`, `estacionado`, `sin_senal`), aparte de `frescura`, que no cambia. El panel además recibe `direccion` (texto legible o `null`). El cliente nunca recibe `direccion` ni `estado_vehiculo`.
