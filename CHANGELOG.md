@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-07 17:00 — Pruebas de roles del umbral de alerta sin señal (seguimiento de #123)
+
+**Para quién:** quien mantiene el bff. Sin cambio de comportamiento.
+
+**Cambios:** `TestUmbralAlertaSinSenalRutas` añade `coordinador` a la lectura (200) y `ejecutivo` a la escritura (403 sin llamar a catalogos), con lo que la tabla cubre todos los roles internos y el cliente.
+
+**Archivos modificados:** `internal/agregacion/posiciones_cliente_test.go`, `CHANGELOG.md`.
+
 ## 2026-12-07 16:00 — Tiempo de alerta de pérdida de señal en el panel (E2-T14, DEC-166)
 
 **Para quién:** el panel interno. Rutas nuevas `GET` y `PUT /api/v1/parametros/alerta-sin-senal`: leen todos los roles internos, escriben solo `administrador` y `coordinador`; el cliente recibe 403. Mismas reglas que `frescura-posicion`.
