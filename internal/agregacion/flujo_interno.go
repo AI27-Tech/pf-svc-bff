@@ -58,7 +58,9 @@ func (h *Handlers) ObtenerViajeInterno(w http.ResponseWriter, r *http.Request) {
 		escribirError(w, err)
 		return
 	}
-	escribirJSON(w, http.StatusOK, aViajeDetalle(*detalle))
+	out := aViajeDetalle(*detalle)
+	out.Canal = h.canalViaje(r, id, detalle.Viaje.Estado)
+	escribirJSON(w, http.StatusOK, out)
 }
 
 // FijarEta delega en operacion.fijarEta y, como transicionarViaje, recompone el
@@ -504,7 +506,8 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	bearer := r.Header.Get("Authorization")
-	if _, err := h.deps.Operacion.ObtenerViaje(tokenctx.Con(r.Context(), bearer), id); err != nil {
+	viaje, err := h.deps.Operacion.ObtenerViaje(tokenctx.Con(r.Context(), bearer), id)
+	if err != nil {
 		escribirError(w, err)
 		return
 	}
@@ -518,7 +521,9 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 	if len(pos.Posiciones) > 0 { // sin posiciones no hay movimiento que calcular ni umbral que leer
 		umbral, hayUmbral = h.umbralFrescura(r.Context(), bearer)
 	}
-	escribirJSON(w, http.StatusOK, aPosicionesViaje(*pos, h.deps.Reloj(), umbral, hayUmbral))
+	out := aPosicionesViaje(*pos, h.deps.Reloj(), umbral, hayUmbral)
+	out.Canal = h.canalViaje(r, id, viaje.Viaje.Estado)
+	escribirJSON(w, http.StatusOK, out)
 }
 
 // aPosicionesViaje traduce la respuesta de procesamiento a la forma del schema
