@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-11 15:00 — El fallo del canal se registra solo si el viaje está en curso (revisión de #132)
+
+**Para quién:** quien opera el bff. Sin cambio de contrato ni de respuesta.
+
+**Cambios:** la lectura del canal ya no registra su fallo dentro de la goroutine: guarda el error y `resultado` lo registra (métrica `bff.canal_senal.fallos` y Warn) solo si el viaje está en curso y el rol tenía acceso. Un 404 de procesamiento por un viaje aprobado o asignado, o la cancelación por carrera tras un fallo de operacion, ya no cuentan ni dejan aviso. Un pánico en la lectura se recupera igual, pero se registra en nivel Error con la pila y con el motivo propio `panico` (antes `otro`). Se corrige el comentario de las guardas de `ListarPosicionesViaje`. Se elimina la prueba de latencia por tiempo de pared (`TestCanalLentoNoSumaALaLatenciaDelDetalle`, sensible al reloj): el paralelismo lo cubre la prueba determinista. Pruebas nuevas: viaje no en curso con 404 no cuenta, operacion falla no cuenta el canal y pánico recuperado.
+
+**Límites que quedan (sin tope propio):** con procesamiento colgado el detalle espera hasta `max(operacion, 1 s)` (`plazoCanal`), y depende de que `ObtenerCanalViaje` respete el contexto. Cada petición de un rol con acceso genera una lectura a procesamiento (amplificación 1:1), incluso para viajes inexistentes, fuera de alcance o no en curso; se cancela en vuelo y no reintenta.
+
+**Archivos modificados:** `internal/agregacion/{canal.go,flujo_interno.go,canal_test.go,posiciones_test.go}`, `CHANGELOG.md`.
+
 ## 2026-12-11 12:00 — La lectura del canal de señal corre en paralelo con las demás lecturas (seguimiento de #129)
 
 **Para quién:** quien opera el bff y el panel interno. Sin cambio de contrato ni de respuesta: mismos descartes (viaje no en curso, rol sin acceso, `estado` desconocido), 200 sin `canal` ante cualquier fallo, sin caché.

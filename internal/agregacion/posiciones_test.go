@@ -30,12 +30,11 @@ type fakeProcesamiento struct {
 	canal         *procclient.CanalSenal
 	errCanal      error
 	bloqueaCanal  bool
+	panicCanal    bool
 	llamadasCanal int
 
-	// Paralelismo (fix canal en paralelo): retardoCanal alarga la lectura;
-	// iniciadoCanal se cierra al arrancar la lectura; salioCanal marca que la
+	// Paralelismo (fix canal en paralelo): iniciadoCanal se cierra al arrancar la lectura; salioCanal marca que la
 	// lectura ya regresó (la goroutine no quedó colgada).
-	retardoCanal  time.Duration
 	iniciadoCanal chan struct{}
 	salioCanal    atomic.Bool
 	unaVez        sync.Once
@@ -51,12 +50,8 @@ func (f *fakeProcesamiento) ObtenerCanalViaje(ctx context.Context, _ string, _ p
 	if f.iniciadoCanal != nil {
 		f.unaVez.Do(func() { close(f.iniciadoCanal) })
 	}
-	if f.retardoCanal > 0 {
-		select {
-		case <-time.After(f.retardoCanal):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if f.panicCanal {
+		panic("canal: fallo de programación simulado")
 	}
 	if f.bloqueaCanal {
 		<-ctx.Done()

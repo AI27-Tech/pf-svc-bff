@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
@@ -49,7 +50,14 @@ const CodigoCanalSinJSON = "canal_sin_json"
 type lecturaCanal struct {
 	cancel context.CancelFunc
 	hecho  chan struct{}
+	id     uuid.UUID
 	canal  *procclient.CanalSenal // válido tras <-hecho; nil si 204 o fallo
+	// Fallo a registrar, válido tras <-hecho. No se registra en la goroutine: solo
+	// cuenta si el viaje resulta en curso (un 404 de procesamiento por un viaje
+	// aprobado o asignado, o la cancelación por carrera, no son fallos).
+	motivo string
+	err    error
+	pila   []byte // solo con motivo "panico"
 }
 
 // iniciarCanal lanza la lectura del canal para los roles internos que leen
@@ -63,19 +71,19 @@ func (h *Handlers) iniciarCanal(r *http.Request, id uuid.UUID) *lecturaCanal {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), plazoCanal)
 	ctx = tokenctx.Con(ctx, r.Header.Get("Authorization"))
-	l := &lecturaCanal{cancel: cancel, hecho: make(chan struct{})}
+	l := &lecturaCanal{cancel: cancel, hecho: make(chan struct{}), id: id}
 	go func() {
 		defer close(l.hecho)
 		defer func() { // el aviso es degradable: un pánico aquí no debe tumbar el proceso
 			if p := recover(); p != nil {
 				l.canal = nil
-				registrarFalloCanal(r.Context(), id, "otro", fmt.Errorf("pánico: %v", p))
+				l.motivo, l.err, l.pila = "panico", fmt.Errorf("pánico: %v", p), debug.Stack()
 			}
 		}()
 		canal, err := h.deps.Procesamiento.ObtenerCanalViaje(ctx, r.Header.Get("Authorization"), id)
 		if err != nil {
 			if motivo, cuenta := motivoFalloCanal(err); cuenta {
-				registrarFalloCanal(r.Context(), id, motivo, err)
+				l.motivo, l.err = motivo, err
 			}
 			return
 		}
@@ -97,11 +105,16 @@ func (l *lecturaCanal) detener() {
 // resultado espera la lectura y devuelve el `canal`, o nil cuando no hay aviso
 // que dar: viaje no en curso (con el estado leído en la misma petición), rol sin
 // acceso, 204/404, fallo (200 del bff sin canal) o un `estado` que el bff no conoce.
-func (l *lecturaCanal) resultado(estado opclient.EstadoViaje) *bffclient.CanalSenal {
+// El fallo de la lectura se registra aquí y solo si el viaje está en curso.
+func (l *lecturaCanal) resultado(ctx context.Context, estado opclient.EstadoViaje) *bffclient.CanalSenal {
 	if l == nil || !enCurso(estados.EstadoViaje(estado)) {
 		return nil
 	}
 	<-l.hecho
+	if l.err != nil {
+		registrarFalloCanal(ctx, l.id, l.motivo, l.err, l.pila)
+		return nil
+	}
 	if l.canal == nil { // 204: viaje no afectado, o fallo
 		return nil
 	}
@@ -138,7 +151,11 @@ func motivoFalloCanal(err error) (string, bool) {
 	return "otro", true
 }
 
-func registrarFalloCanal(ctx context.Context, id uuid.UUID, motivo string, err error) {
+func registrarFalloCanal(ctx context.Context, id uuid.UUID, motivo string, err error, pila []byte) {
 	fallosCanal.Add(ctx, 1, metric.WithAttributes(attribute.String("motivo", motivo)))
+	if pila != nil { // un pánico es un defecto de programación, no un aviso de procesamiento
+		slog.ErrorContext(ctx, "bff: pánico al leer el canal", slog.String("viaje_id", id.String()), slog.Any("error", err), slog.String("pila", string(pila)))
+		return
+	}
 	slog.WarnContext(ctx, "bff: viaje sin canal, procesamiento no respondió", slog.String("viaje_id", id.String()), slog.String("motivo", motivo), slog.Any("error", err))
 }

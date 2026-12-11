@@ -1,11 +1,14 @@
 package agregacion
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,38 +320,6 @@ func TestCanalCorreEnParaleloConLasDemasLecturas(t *testing.T) {
 	}
 }
 
-// Con procesamiento lento el detalle cuesta el máximo de las lecturas, no la suma.
-// Márgenes amplios: en serie son 600 ms, en paralelo ~300 ms; el umbral es 550 ms.
-func TestCanalLentoNoSumaALaLatenciaDelDetalle(t *testing.T) {
-	const lectura = 300 * time.Millisecond
-	for ruta := range rutasCanal {
-		t.Run(ruta, func(t *testing.T) {
-			pr := &fakeProcesamiento{retardoCanal: lectura, canal: &procclient.CanalSenal{Estado: procclient.EstadoCanalSenalNormal}}
-			op := &operacionLenta{fakeOperacion: viajeEn(opclient.ENTRANSITO), retardo: lectura}
-			pr.resp = &procclient.PosicionesViaje{ViajeId: uuid.MustParse(viajeID)}
-			h := NewHandlers(Deps{Operacion: op, Procesamiento: pr})
-			t0 := time.Now()
-			_, m := canalDe(t, ruta, h, "jefe_operativo")
-			if d := time.Since(t0); d > 550*time.Millisecond {
-				t.Errorf("tardó %v: el canal corrió en serie (suma ≈ %v)", d, 2*lectura)
-			}
-			if m["canal"] == nil {
-				t.Error("debía traer canal")
-			}
-		})
-	}
-}
-
-type operacionLenta struct {
-	*fakeOperacion
-	retardo time.Duration
-}
-
-func (o *operacionLenta) ObtenerViaje(ctx context.Context, id opclient.Id) (*opclient.ViajeDetalle, error) {
-	time.Sleep(o.retardo)
-	return o.fakeOperacion.ObtenerViaje(ctx, id)
-}
-
 // Un fallo del canal en paralelo no rompe el detalle ni las posiciones.
 func TestCanalFalloEnParaleloNoRompeLaRespuesta(t *testing.T) {
 	for ruta := range rutasCanal {
@@ -460,5 +431,59 @@ func TestCanalTimeoutPropioCuentaConMotivoTimeout(t *testing.T) {
 	delta := conDeltaFallos(t, func() { sinCanal(t, "detalle", hCanal(opclient.ENTRANSITO, pr)) })
 	if delta["timeout"] != 1 || len(delta) != 1 {
 		t.Errorf("delta = %v, se esperaba {timeout:1}", delta)
+	}
+}
+
+// Un 404 de procesamiento por un viaje no en curso (aprobado, asignado) no es un
+// fallo: ni cuenta ni deja aviso.
+func TestCanalViajeNoEnCursoConFalloNoCuenta(t *testing.T) {
+	for _, estado := range []opclient.EstadoViaje{opclient.APROBADO, opclient.ASIGNADO} {
+		for ruta := range rutasCanal {
+			t.Run(string(estado)+"/"+ruta, func(t *testing.T) {
+				pr := &fakeProcesamiento{errCanal: platformerrors.NewNoEncontrado("404")}
+				delta := conDeltaFallos(t, func() { sinCanal(t, ruta, hCanal(estado, pr)) })
+				if len(delta) != 0 {
+					t.Errorf("delta = %v, se esperaba vacío", delta)
+				}
+			})
+		}
+	}
+}
+
+// Si operacion falla, el fallo del canal (aquí un 404 que llega antes del cancel)
+// no se cuenta: el conteo no depende de la carrera.
+func TestCanalFalloDeOperacionNoCuentaElFalloDelCanal(t *testing.T) {
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{errCanal: platformerrors.NewNoEncontrado("404")}
+			h := hSincronizado(opclient.ENTRANSITO, pr, platformerrors.NewNoEncontrado("operacion: fuera de alcance"))
+			delta := conDeltaFallos(t, func() {
+				if st, _ := canalDe(t, ruta, h, "jefe_operativo"); st != http.StatusNotFound {
+					t.Errorf("status = %d, se esperaba 404", st)
+				}
+			})
+			if len(delta) != 0 {
+				t.Errorf("delta = %v, se esperaba vacío", delta)
+			}
+		})
+	}
+}
+
+// Un pánico en la lectura se recupera: 200 sin canal, motivo propio y nivel Error con pila.
+func TestCanalPanicoSeRecuperaYCuentaConMotivoPropio(t *testing.T) {
+	var log bytes.Buffer
+	defer func(d *slog.Logger) { slog.SetDefault(d) }(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{panicCanal: true}
+			delta := conDeltaFallos(t, func() { sinCanal(t, ruta, hCanal(opclient.ENTRANSITO, pr)) })
+			if len(delta) != 1 || delta["panico"] != 1 {
+				t.Errorf("delta = %v, se esperaba {panico:1}", delta)
+			}
+		})
+	}
+	if l := log.String(); !strings.Contains(l, "level=ERROR") || !strings.Contains(l, "goroutine") {
+		t.Errorf("faltan nivel Error o pila en el log: %s", l)
 	}
 }
