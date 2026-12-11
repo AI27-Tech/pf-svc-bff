@@ -77,3 +77,25 @@ func (a *ProcesamientoHTTP) ListarVehiculosMotiveSinEnlazar(ctx context.Context,
 	}
 	return resp.JSON200, nil
 }
+
+// ObtenerCanalViaje reenvía a procesamiento.obtenerCanalViaje (DEC-170 #17). Decide
+// por StatusCode: un 5xx también deja JSON200 nulo y no debe leerse como 204.
+func (a *ProcesamientoHTTP) ObtenerCanalViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.CanalSenal, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ObtenerCanalViajeWithResponse(ctx, viajeID, conBearerProcesamiento(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ObtenerCanalViaje", err)
+	}
+	switch resp.StatusCode() {
+	case http.StatusOK:
+		if resp.JSON200 == nil { // 200 sin Content-Type JSON: no es un aviso válido
+			return nil, errores.DeStatus("ObtenerCanalViaje", http.StatusBadGateway)
+		}
+		return resp.JSON200, nil
+	case http.StatusNoContent:
+		return nil, nil
+	}
+	return nil, errores.DeStatus("ObtenerCanalViaje", resp.StatusCode())
+}
