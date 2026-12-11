@@ -3,6 +3,8 @@ package agregacion
 import (
 	"context"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,19 +30,41 @@ type fakeProcesamiento struct {
 	canal         *procclient.CanalSenal
 	errCanal      error
 	bloqueaCanal  bool
+	panicCanal    bool
 	llamadasCanal int
+
+	// Paralelismo (fix canal en paralelo): iniciadoCanal se cierra al arrancar la lectura; salioCanal marca que la
+	// lectura ya regresó (la goroutine no quedó colgada).
+	iniciadoCanal chan struct{}
+	salioCanal    atomic.Bool
+	unaVez        sync.Once
+
+	// esperaCanalEnPosiciones: ListarPosicionesViaje no regresa hasta que el canal
+	// arrancó; en serie nunca arrancaría y la lectura falla.
+	esperaCanalEnPosiciones bool
 }
 
 func (f *fakeProcesamiento) ObtenerCanalViaje(ctx context.Context, _ string, _ procclient.Id) (*procclient.CanalSenal, error) {
 	f.llamadasCanal++
+	defer f.salioCanal.Store(true)
+	if f.iniciadoCanal != nil {
+		f.unaVez.Do(func() { close(f.iniciadoCanal) })
+	}
+	if f.panicCanal {
+		panic("canal: fallo de programación simulado")
+	}
 	if f.bloqueaCanal {
 		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // salida lenta: solo esperar a la lectura evita la fuga
 		return nil, ctx.Err()
 	}
 	return f.canal, f.errCanal
 }
 
 func (f *fakeProcesamiento) ListarPosicionesViaje(_ context.Context, bearer string, id procclient.Id) (*procclient.PosicionesViaje, error) {
+	if f.esperaCanalEnPosiciones && !esperar(f.iniciadoCanal) {
+		return nil, platformerrors.NewDegradado("prueba: el canal no arrancó en paralelo")
+	}
 	f.llamadas++
 	f.viaje, f.bearer = id, bearer
 	return f.resp, f.err
