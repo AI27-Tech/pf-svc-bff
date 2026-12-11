@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-10 20:00 — Aviso de canal de señal caído en el detalle y las posiciones (E2-T15 PR 3, DEC-170 #12 a #18)
+
+**Para quién:** el panel interno. `obtenerViajeInterno` (`/api/v1/viajes/{id}/detalle`) y `listarPosicionesViaje` (`/api/v1/viajes/{id}/posiciones`) añaden `canal` opcional (`estado`: `normal` o `caido`; `desde` solo con `caido`). Ausente significa «sin información». El portal del cliente no cambia: `seguirViaje` no lo trae.
+
+**Cambios:** pin de `api-client-go` de tracer.55 a tracer.56 (compila sin renombres). `ProcesamientoPort` gana `ObtenerCanalViaje` (`GET /api/v1/viajes/{id}/canal`), con su adaptador HTTP, que decide por `StatusCode`: 200 devuelve el canal, 204 devuelve `nil` sin error, y 404, 5xx, 200 sin JSON o fallo de transporte son error. El handler pone `canal` solo para `jefe_operativo`, `administrador`, `monitorista`, `supervisor` y `coordinador`, y solo si el estado del viaje (el de `operacion.ObtenerViaje`, que ya se lee en ambas rutas) es `EN_EMBARQUE`, `EN_TRANSITO`, `EN_DESTINO` o `EN_DESCARGA`; con otro estado no consulta a procesamiento. Cualquier fallo responde 200 sin `canal`, con timeout propio de 1 s (`plazoCanal`), contador OpenTelemetry `bff.canal_senal.fallos` y un aviso en el log. Sin caché: un fallo nunca reutiliza el valor anterior. Un `estado` desconocido se descarta. `transicionarViaje`, `fijarEta` y `completarFechaHora` omiten `canal` (el panel conserva el que ya tenía). `otel`, `otel/metric` y `otel/sdk/metric` pasan a dependencias directas en `go.mod`.
+
+**Pendiente en otros repos:** `core` debe adaptar `ObtenerCanalViaje` en proceso a `ProcesamientoPort` y subir el pin de bff y de `api-client-go` (otro PR). El panel muestra el aviso en otro PR.
+
+**Archivos modificados:** `go.mod`, `go.sum`, `internal/agregacion/{canal.go,ports.go,flujo_interno.go}`, `adapters/http/procesamiento.go`, pruebas y `CHANGELOG.md`.
+
 ## 2026-12-07 17:00 — Pruebas de roles del umbral de alerta sin señal (seguimiento de #123)
 
 **Para quién:** quien mantiene el bff. Sin cambio de comportamiento.

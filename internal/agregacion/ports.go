@@ -394,4 +394,9 @@ type ProcesamientoPort interface {
 	// procesamiento.listarVehiculosMotiveSinEnlazar (DEC-163 #15, tracer.53). El
 	// cursor viaja tal cual en params; solo audiencia Interna, rol del bff.
 	ListarVehiculosMotiveSinEnlazar(ctx context.Context, bearer string, params procclient.ListarVehiculosMotiveSinEnlazarParams) (*procclient.PaginaVehiculosMotiveVistos, error)
+	// ObtenerCanalViaje reenvía a procesamiento.obtenerCanalViaje (DEC-170 #17,
+	// tracer.56). Devuelve (nil, nil) con el 204 (viaje no afectado, sin aviso) y
+	// un error con cualquier otro estado que no sea 200: 404, 403, 5xx o fallo de
+	// transporte. El adaptador decide por StatusCode, no por JSON200 == nil.
+	ObtenerCanalViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.CanalSenal, error)
 }
