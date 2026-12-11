@@ -22,6 +22,22 @@ type fakeProcesamiento struct {
 	llamadas int
 	viaje    uuid.UUID
 	bearer   string
+
+	// Canal (E2-T15): respuesta y error de ObtenerCanalViaje; bloquea simula un
+	// procesamiento que no contesta hasta que vence el plazo del contexto.
+	canal         *procclient.CanalSenal
+	errCanal      error
+	bloqueaCanal  bool
+	llamadasCanal int
+}
+
+func (f *fakeProcesamiento) ObtenerCanalViaje(ctx context.Context, _ string, _ procclient.Id) (*procclient.CanalSenal, error) {
+	f.llamadasCanal++
+	if f.bloqueaCanal {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return f.canal, f.errCanal
 }
 
 func (f *fakeProcesamiento) ListarPosicionesViaje(_ context.Context, bearer string, id procclient.Id) (*procclient.PosicionesViaje, error) {
