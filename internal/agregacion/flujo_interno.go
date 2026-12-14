@@ -52,6 +52,8 @@ func (h *Handlers) ObtenerViajeInterno(w http.ResponseWriter, r *http.Request) {
 	if !ok || rechazarSinViajes(w, r, "obtenerViajeInterno") {
 		return
 	}
+	lectura := h.iniciarCanal(r, id) // en paralelo con operacion; el estado se aplica al final
+	defer lectura.detener()
 	ctx := tokenctx.Con(r.Context(), r.Header.Get("Authorization"))
 	detalle, err := h.deps.Operacion.ObtenerViaje(ctx, id)
 	if err != nil {
@@ -59,7 +61,7 @@ func (h *Handlers) ObtenerViajeInterno(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := aViajeDetalle(*detalle)
-	out.Canal = h.canalViaje(r, id, detalle.Viaje.Estado)
+	out.Canal = lectura.resultado(r.Context(), detalle.Viaje.Estado)
 	escribirJSON(w, http.StatusOK, out)
 }
 
@@ -488,8 +490,10 @@ var rolesLecturaPosiciones = map[roles.Rol]bool{
 
 // ListarPosicionesViaje reenvía a procesamiento.listarPosicionesViaje. Orden de
 // las guardas: audiencia Interna y rol (403), id (400), alcance vía operacion
-// (404 si el viaje está fuera de alcance) y solo entonces procesamiento, que no
-// conoce el alcance por cliente. La lectura de operacion es la misma del detalle
+// (404 si el viaje está fuera de alcance) y solo entonces las posiciones de
+// procesamiento, que no conoce el alcance por cliente. La lectura del canal es
+// la excepción: se lanza antes, en paralelo con operacion, y su resultado se
+// descarta (sin registrar fallo) si operacion falla o el viaje no está en curso. La lectura de operacion es la misma del detalle
 // interno, que ya aplica el alcance de monitorista, supervisor y coordinador.
 func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request) {
 	const op = "listarPosicionesViaje"
@@ -505,6 +509,8 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 		escribirError(w, platformerrors.NewValidacion("bff: %s: id invalido", op))
 		return
 	}
+	lectura := h.iniciarCanal(r, id) // en paralelo con las demás lecturas; el estado se aplica al final
+	defer lectura.detener()
 	bearer := r.Header.Get("Authorization")
 	viaje, err := h.deps.Operacion.ObtenerViaje(tokenctx.Con(r.Context(), bearer), id)
 	if err != nil {
@@ -522,7 +528,7 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 		umbral, hayUmbral = h.umbralFrescura(r.Context(), bearer)
 	}
 	out := aPosicionesViaje(*pos, h.deps.Reloj(), umbral, hayUmbral)
-	out.Canal = h.canalViaje(r, id, viaje.Viaje.Estado)
+	out.Canal = lectura.resultado(r.Context(), viaje.Viaje.Estado)
 	escribirJSON(w, http.StatusOK, out)
 }
 
