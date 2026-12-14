@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-11 15:00 — El fallo del canal se registra solo si el viaje está en curso (revisión de #132)
+
+**Para quién:** quien opera el bff. Sin cambio de contrato ni de respuesta.
+
+**Cambios:** la lectura del canal ya no registra su fallo dentro de la goroutine: guarda el error y `resultado` lo registra (métrica `bff.canal_senal.fallos` y Warn) solo si el viaje está en curso y el rol tenía acceso. Un 404 de procesamiento por un viaje aprobado o asignado, o la cancelación por carrera tras un fallo de operacion, ya no cuentan ni dejan aviso. Un pánico en la lectura se recupera igual, pero se registra en nivel Error con la pila y con el motivo propio `panico` (antes `otro`). Se corrige el comentario de las guardas de `ListarPosicionesViaje`. Se elimina la prueba de latencia por tiempo de pared (`TestCanalLentoNoSumaALaLatenciaDelDetalle`, sensible al reloj): el paralelismo lo cubre la prueba determinista. Pruebas nuevas: viaje no en curso con 404 no cuenta, operacion falla no cuenta el canal y pánico recuperado.
+
+**Límites que quedan (sin tope propio):** con procesamiento colgado el detalle espera hasta `max(operacion, 1 s)` (`plazoCanal`), y depende de que `ObtenerCanalViaje` respete el contexto. Cada petición de un rol con acceso genera una lectura a procesamiento (amplificación 1:1), incluso para viajes inexistentes, fuera de alcance o no en curso; se cancela en vuelo y no reintenta.
+
+**Archivos modificados:** `internal/agregacion/{canal.go,flujo_interno.go,canal_test.go,posiciones_test.go}`, `CHANGELOG.md`.
+
+## 2026-12-11 12:00 — La lectura del canal de señal corre en paralelo con las demás lecturas (seguimiento de #129)
+
+**Para quién:** quien opera el bff y el panel interno. Sin cambio de contrato ni de respuesta: mismos descartes (viaje no en curso, rol sin acceso, `estado` desconocido), 200 sin `canal` ante cualquier fallo, sin caché.
+
+**Cambios:** `obtenerViajeInterno` y `listarPosicionesViaje` lanzan la lectura de `GET /api/v1/viajes/{id}/canal` al inicio, en paralelo con `operacion.obtenerViaje` (y, en posiciones, con `listarPosicionesViaje` y el umbral). Antes corría en serie al final y con procesamiento colgado cada detalle pagaba hasta 1 s (`plazoCanal`); ahora cuesta el máximo de las lecturas. El descarte por estado usa el estado leído en la misma petición y se aplica al terminar: como el estado aún no se conoce al lanzar, un viaje no en curso (o fuera de alcance) ya provoca una consulta a procesamiento cuyo resultado se descarta. El rol sin acceso no llama a procesamiento. La lectura cuelga del contexto de la petición con su plazo propio y el handler siempre la cancela y la espera al salir (sin goroutines colgadas). La métrica `bff.canal_senal.fallos` gana el atributo `motivo` (`timeout`, `5xx`, `404`, `403`, `red`, `sin_json`, `otro`; sin ids ni datos personales) y ya no cuenta `context.Canceled` (cliente que se va o cancelación propia). El adaptador HTTP marca el 200 sin JSON con `Codigo` `canal_sin_json` para distinguirlo de un 5xx. Pruebas nuevas: paralelismo determinista (las demás lecturas esperan a que el canal arranque), latencia con procesamiento lento, fallo en paralelo, cancelación y espera sin fuga, cancelación del cliente, 403 de la ruta y motivos de la métrica.
+
+**Archivos modificados:** `internal/agregacion/{canal.go,flujo_interno.go,canal_test.go,posiciones_test.go}`, `adapters/http/{procesamiento.go,procesamiento_test.go}`, `CHANGELOG.md`.
+
 ## 2026-12-10 20:00 — Aviso de canal de señal caído en el detalle y las posiciones (E2-T15 PR 3, DEC-170 #12 a #18)
 
 **Para quién:** el panel interno. `obtenerViajeInterno` (`/api/v1/viajes/{id}/detalle`) y `listarPosicionesViaje` (`/api/v1/viajes/{id}/posiciones`) añaden `canal` opcional (`estado`: `normal` o `caido`; `desde` solo con `caido`). Ausente significa «sin información». El portal del cliente no cambia: `seguirViaje` no lo trae.

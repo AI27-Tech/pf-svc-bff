@@ -1,10 +1,15 @@
 package agregacion
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -218,27 +223,267 @@ func TestCanalTransicionesYEtaNoLoTraen(t *testing.T) {
 	}
 }
 
-// Cada fallo suma al contador bff.canal_senal.fallos.
-func TestCanalFalloSumaMetrica(t *testing.T) {
-	lector := sdkmetric.NewManualReader()
-	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(lector)))
-	pr := &fakeProcesamiento{errCanal: platformerrors.NewDegradado("procesamiento: 500")}
-	sinCanal(t, "detalle", hCanal(opclient.ENTRANSITO, pr))
+// El proveedor de métricas global solo se fija una vez (el instrumento de canal.go
+// se creó en init), así que todas las pruebas comparten un lector y comparan deltas.
+var (
+	lectorCanal     = sdkmetric.NewManualReader()
+	unaVezMetricas  sync.Once
+	errPruebaTiempo = platformerrors.NewDegradado("prueba: sincronía no alcanzada")
+)
+
+// fallosCanalPorMotivo devuelve el acumulado de bff.canal_senal.fallos por motivo.
+func fallosCanalPorMotivo(t *testing.T) map[string]int64 {
+	t.Helper()
+	unaVezMetricas.Do(func() { otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(lectorCanal))) })
 	var rm metricdata.ResourceMetrics
-	if err := lector.Collect(context.Background(), &rm); err != nil {
+	if err := lectorCanal.Collect(context.Background(), &rm); err != nil {
 		t.Fatal(err)
 	}
-	var total int64
+	out := map[string]int64{}
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
-			if m.Name == "bff.canal_senal.fallos" {
-				for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
-					total += dp.Value
-				}
+			if m.Name != "bff.canal_senal.fallos" {
+				continue
+			}
+			for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				motivo, _ := dp.Attributes.Value("motivo")
+				out[motivo.AsString()] += dp.Value
 			}
 		}
 	}
-	if total != 1 {
-		t.Errorf("fallos = %d, se esperaba 1", total)
+	return out
+}
+
+// delta de fallos por motivo causado por f.
+func conDeltaFallos(t *testing.T, f func()) map[string]int64 {
+	t.Helper()
+	antes := fallosCanalPorMotivo(t)
+	f()
+	d := map[string]int64{}
+	for k, v := range fallosCanalPorMotivo(t) {
+		if v != antes[k] {
+			d[k] = v - antes[k]
+		}
+	}
+	return d
+}
+
+// esperar bloquea hasta que ch se cierre (true) o pasan 2 s (false). Una lectura
+// que dependa de que el canal arranque no avanza si el canal corre en serie.
+func esperar(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	case <-time.After(2 * time.Second):
+		return false
+	}
+}
+
+// operacionSincronizada es operacion.ObtenerViaje que no regresa hasta que el
+// canal arrancó: prueba determinista de que ambas lecturas corren en paralelo.
+type operacionSincronizada struct {
+	*fakeOperacion
+	canalIniciado chan struct{}
+	antesDeVolver func() // opcional: p. ej. cancelar la petición del cliente
+}
+
+func (o *operacionSincronizada) ObtenerViaje(ctx context.Context, id opclient.Id) (*opclient.ViajeDetalle, error) {
+	if !esperar(o.canalIniciado) {
+		return nil, errPruebaTiempo
+	}
+	if o.antesDeVolver != nil {
+		o.antesDeVolver()
+	}
+	return o.fakeOperacion.ObtenerViaje(ctx, id)
+}
+
+func hSincronizado(estado opclient.EstadoViaje, pr *fakeProcesamiento, err error) *Handlers {
+	pr.iniciadoCanal = make(chan struct{})
+	pr.esperaCanalEnPosiciones = true
+	pr.resp = &procclient.PosicionesViaje{ViajeId: uuid.MustParse(viajeID)}
+	op := viajeEn(estado)
+	op.err = err
+	return NewHandlers(Deps{Operacion: &operacionSincronizada{fakeOperacion: op, canalIniciado: pr.iniciadoCanal}, Procesamiento: pr})
+}
+
+// La lectura del canal arranca sin esperar a operacion ni a posiciones: ambas
+// necesitan que el canal ya haya arrancado para responder.
+func TestCanalCorreEnParaleloConLasDemasLecturas(t *testing.T) {
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{canal: &procclient.CanalSenal{Estado: procclient.EstadoCanalSenalCaido}}
+			_, m := canalDe(t, ruta, hSincronizado(opclient.ENTRANSITO, pr, nil), "jefe_operativo")
+			if string(m["canal"]) != `{"estado":"caido"}` {
+				t.Errorf("canal = %s (¿corrió en serie?)", m["canal"])
+			}
+		})
+	}
+}
+
+// Un fallo del canal en paralelo no rompe el detalle ni las posiciones.
+func TestCanalFalloEnParaleloNoRompeLaRespuesta(t *testing.T) {
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{errCanal: platformerrors.NewRoto("procesamiento: 500")}
+			sinCanal(t, ruta, hSincronizado(opclient.ENTRANSITO, pr, nil))
+		})
+	}
+}
+
+// Si la lectura principal falla, el canal en vuelo se cancela y se espera: al
+// regresar el handler la goroutine ya salió, sin esperar al plazo propio (10 s) y
+// sin contar la cancelación como fallo.
+func TestCanalSeCancelaYSeEsperaCuandoFallaOperacion(t *testing.T) {
+	defer func(v time.Duration) { plazoCanal = v }(plazoCanal)
+	plazoCanal = 10 * time.Second
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{bloqueaCanal: true}
+			h := hSincronizado(opclient.ENTRANSITO, pr, platformerrors.NewNoEncontrado("operacion: fuera de alcance"))
+			hecho := make(chan int, 1)
+			delta := conDeltaFallos(t, func() {
+				go func() { st, _ := canalDe(t, ruta, h, "jefe_operativo"); hecho <- st }()
+				select {
+				case st := <-hecho:
+					if st != http.StatusNotFound {
+						t.Errorf("status = %d, se esperaba 404 de operacion", st)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("el handler esperó el plazo del canal: no lo canceló")
+				}
+			})
+			if !pr.salioCanal.Load() {
+				t.Error("la lectura del canal sigue viva al regresar el handler (fuga)")
+			}
+			if len(delta) != 0 {
+				t.Errorf("la cancelación propia contó como fallo: %v", delta)
+			}
+		})
+	}
+}
+
+// Si el cliente cancela la petición, la lectura termina y no cuenta como fallo.
+func TestCanalCancelacionDelClienteNoCuentaComoFallo(t *testing.T) {
+	defer func(v time.Duration) { plazoCanal = v }(plazoCanal)
+	plazoCanal = 10 * time.Second
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{bloqueaCanal: true}
+			h := hSincronizado(opclient.ENTRANSITO, pr, nil)
+			ctx, cancelar := context.WithCancel(context.Background())
+			defer cancelar()
+			h.deps.Operacion.(*operacionSincronizada).antesDeVolver = cancelar
+			req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+			req.SetPathValue("id", viajeID)
+			req = req.WithContext(auth.ContextWithClaims(req.Context(), &auth.Claims{SesionID: "s", Subject: "u", Rol: "jefe_operativo", Audiencia: auth.AudienciaInterno}))
+			delta := conDeltaFallos(t, func() { rutasCanal[ruta](h)(httptest.NewRecorder(), req) })
+			if !pr.salioCanal.Load() {
+				t.Error("la lectura del canal sigue viva (fuga)")
+			}
+			if len(delta) != 0 {
+				t.Errorf("la cancelación del cliente contó como fallo: %v", delta)
+			}
+		})
+	}
+}
+
+// El 403 de procesamiento (config) responde 200 sin canal y cuenta con motivo 403.
+func TestCanal403DeLaRutaSinCanalYConMotivo(t *testing.T) {
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{errCanal: platformerrors.NewProhibido("procesamiento: 403")}
+			delta := conDeltaFallos(t, func() { sinCanal(t, ruta, hCanal(opclient.ENTRANSITO, pr)) })
+			if len(delta) != 1 || delta["403"] != 1 {
+				t.Errorf("delta = %v, se esperaba {403:1}", delta)
+			}
+		})
+	}
+}
+
+// Cada causa de fallo suma con su motivo y sin ids ni datos del viaje.
+func TestCanalFalloSumaMetricaConMotivo(t *testing.T) {
+	sinJSON := platformerrors.NewRoto("200 sin JSON")
+	sinJSON.Codigo = CodigoCanalSinJSON
+	casos := map[string]error{
+		"timeout":  context.DeadlineExceeded,
+		"5xx":      platformerrors.NewRoto("503"),
+		"404":      platformerrors.NewNoEncontrado("404"),
+		"403":      platformerrors.NewProhibido("403"),
+		"red":      platformerrors.NewDegradadoErr(errors.New("conexión rechazada"), "transporte"),
+		"sin_json": sinJSON,
+		"otro":     errors.New("inesperado"),
+	}
+	for motivo, err := range casos {
+		t.Run(motivo, func(t *testing.T) {
+			pr := &fakeProcesamiento{errCanal: err}
+			delta := conDeltaFallos(t, func() { sinCanal(t, "detalle", hCanal(opclient.ENTRANSITO, pr)) })
+			if len(delta) != 1 || delta[motivo] != 1 {
+				t.Errorf("delta = %v, se esperaba {%s:1}", delta, motivo)
+			}
+		})
+	}
+}
+
+func TestCanalTimeoutPropioCuentaConMotivoTimeout(t *testing.T) {
+	defer func(v time.Duration) { plazoCanal = v }(plazoCanal)
+	plazoCanal = 20 * time.Millisecond
+	pr := &fakeProcesamiento{bloqueaCanal: true}
+	delta := conDeltaFallos(t, func() { sinCanal(t, "detalle", hCanal(opclient.ENTRANSITO, pr)) })
+	if delta["timeout"] != 1 || len(delta) != 1 {
+		t.Errorf("delta = %v, se esperaba {timeout:1}", delta)
+	}
+}
+
+// Un 404 de procesamiento por un viaje no en curso (aprobado, asignado) no es un
+// fallo: ni cuenta ni deja aviso.
+func TestCanalViajeNoEnCursoConFalloNoCuenta(t *testing.T) {
+	for _, estado := range []opclient.EstadoViaje{opclient.APROBADO, opclient.ASIGNADO} {
+		for ruta := range rutasCanal {
+			t.Run(string(estado)+"/"+ruta, func(t *testing.T) {
+				pr := &fakeProcesamiento{errCanal: platformerrors.NewNoEncontrado("404")}
+				delta := conDeltaFallos(t, func() { sinCanal(t, ruta, hCanal(estado, pr)) })
+				if len(delta) != 0 {
+					t.Errorf("delta = %v, se esperaba vacío", delta)
+				}
+			})
+		}
+	}
+}
+
+// Si operacion falla, el fallo del canal (aquí un 404 que llega antes del cancel)
+// no se cuenta: el conteo no depende de la carrera.
+func TestCanalFalloDeOperacionNoCuentaElFalloDelCanal(t *testing.T) {
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{errCanal: platformerrors.NewNoEncontrado("404")}
+			h := hSincronizado(opclient.ENTRANSITO, pr, platformerrors.NewNoEncontrado("operacion: fuera de alcance"))
+			delta := conDeltaFallos(t, func() {
+				if st, _ := canalDe(t, ruta, h, "jefe_operativo"); st != http.StatusNotFound {
+					t.Errorf("status = %d, se esperaba 404", st)
+				}
+			})
+			if len(delta) != 0 {
+				t.Errorf("delta = %v, se esperaba vacío", delta)
+			}
+		})
+	}
+}
+
+// Un pánico en la lectura se recupera: 200 sin canal, motivo propio y nivel Error con pila.
+func TestCanalPanicoSeRecuperaYCuentaConMotivoPropio(t *testing.T) {
+	var log bytes.Buffer
+	defer func(d *slog.Logger) { slog.SetDefault(d) }(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	for ruta := range rutasCanal {
+		t.Run(ruta, func(t *testing.T) {
+			pr := &fakeProcesamiento{panicCanal: true}
+			delta := conDeltaFallos(t, func() { sinCanal(t, ruta, hCanal(opclient.ENTRANSITO, pr)) })
+			if len(delta) != 1 || delta["panico"] != 1 {
+				t.Errorf("delta = %v, se esperaba {panico:1}", delta)
+			}
+		})
+	}
+	if l := log.String(); !strings.Contains(l, "level=ERROR") || !strings.Contains(l, "goroutine") {
+		t.Errorf("faltan nivel Error o pila en el log: %s", l)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	procclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/procesamiento"
+	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	bff "github.com/AI27-Tech/pf-svc-bff"
 	"github.com/AI27-Tech/pf-svc-bff/internal/agregacion"
 	"github.com/AI27-Tech/pf-svc-bff/internal/errores"
@@ -91,7 +92,9 @@ func (a *ProcesamientoHTTP) ObtenerCanalViaje(ctx context.Context, bearer string
 	switch resp.StatusCode() {
 	case http.StatusOK:
 		if resp.JSON200 == nil { // 200 sin Content-Type JSON: no es un aviso válido
-			return nil, errores.DeStatus("ObtenerCanalViaje", http.StatusBadGateway)
+			e := platformerrors.NewRoto("bff: ObtenerCanalViaje: 200 sin JSON aguas abajo")
+			e.Codigo = agregacion.CodigoCanalSinJSON
+			return nil, e
 		}
 		return resp.JSON200, nil
 	case http.StatusNoContent:

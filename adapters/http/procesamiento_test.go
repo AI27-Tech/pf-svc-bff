@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
+	"github.com/AI27-Tech/pf-svc-bff/internal/agregacion"
 	"github.com/google/uuid"
 )
 
@@ -94,6 +95,9 @@ func TestProcesamientoObtenerCanalViaje(t *testing.T) {
 			got, err := a.ObtenerCanalViaje(context.Background(), "Bearer t", id)
 			if (err != nil) != c.falla || (got != nil) != c.canal {
 				t.Fatalf("got %+v err %v", got, err)
+			}
+			if sinJSON := c.nombre == "200 sin Content-Type JSON"; sinJSON != (platformerrors.CodigoDe(err) == agregacion.CodigoCanalSinJSON) {
+				t.Errorf("código del error = %q (sin JSON esperado: %v)", platformerrors.CodigoDe(err), sinJSON)
 			}
 		})
 	}
