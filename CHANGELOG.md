@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 2026-12-11 16:00 — Comentarios del canal: contrato de contexto del puerto y salto de línea (revisión de #132)
+## 2026-12-15 10:23 — Comentarios del canal: contrato de contexto del puerto y salto de línea (revisión de #132)
 
 **Para quién:** quien mantiene el bff. Solo comentarios; sin cambio de comportamiento, contrato ni respuesta.
 
