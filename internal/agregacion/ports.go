@@ -398,5 +398,10 @@ type ProcesamientoPort interface {
 	// tracer.56). Devuelve (nil, nil) con el 204 (viaje no afectado, sin aviso) y
 	// un error con cualquier otro estado que no sea 200: 404, 403, 5xx o fallo de
 	// transporte. El adaptador decide por StatusCode, no por JSON200 == nil.
+	// La implementación debe respetar ctx (cancelación y plazo): el bff la llama
+	// en paralelo con las demás lecturas, con un presupuesto propio (plazoCanal)
+	// que cuelga del contexto de la petición, y siempre la cancela y la espera al
+	// salir. Una implementación que ignore ctx retiene la petición hasta que
+	// termine.
 	ObtenerCanalViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.CanalSenal, error)
 }
