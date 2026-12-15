@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-11 16:00 — Comentarios del canal: contrato de contexto del puerto y salto de línea (revisión de #132)
+
+**Para quién:** quien mantiene el bff. Solo comentarios; sin cambio de comportamiento, contrato ni respuesta.
+
+**Cambios:** el comentario de `ProcesamientoPort.ObtenerCanalViaje` dice que la implementación debe respetar `ctx` (cancelación y plazo) y que el bff la usa con un presupuesto propio (`plazoCanal`). Se reajusta el salto de línea del comentario de `ListarPosicionesViaje` en `flujo_interno.go`. Queda fuera, por ser cambio de código, registrar el pánico de la lectura aunque el viaje no esté en curso.
+
+**Archivos modificados:** `internal/agregacion/{ports.go,flujo_interno.go}`, `CHANGELOG.md`.
+
 ## 2026-12-11 15:00 — El fallo del canal se registra solo si el viaje está en curso (revisión de #132)
 
 **Para quién:** quien opera el bff. Sin cambio de contrato ni de respuesta.
