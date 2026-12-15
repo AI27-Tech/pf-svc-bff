@@ -493,8 +493,9 @@ var rolesLecturaPosiciones = map[roles.Rol]bool{
 // (404 si el viaje está fuera de alcance) y solo entonces las posiciones de
 // procesamiento, que no conoce el alcance por cliente. La lectura del canal es
 // la excepción: se lanza antes, en paralelo con operacion, y su resultado se
-// descarta (sin registrar fallo) si operacion falla o el viaje no está en curso. La lectura de operacion es la misma del detalle
-// interno, que ya aplica el alcance de monitorista, supervisor y coordinador.
+// descarta (sin registrar fallo) si operacion falla o el viaje no está en
+// curso. La lectura de operacion es la misma del detalle interno, que ya aplica
+// el alcance de monitorista, supervisor y coordinador.
 func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request) {
 	const op = "listarPosicionesViaje"
 	if !h.soloInterno(w, r, op) || !h.soloRoles(w, r, op, rolesLecturaPosiciones) {
