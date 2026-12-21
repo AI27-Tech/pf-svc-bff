@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-21 16:50 — Plataforma `v0.1.18`: el `Ready` de la difusión Redis ya no cae por un corte posterior (PR #73 de plataforma)
+
+**Para quién:** quien opera el servicio y lee `/ready`. Sin cambio de contrato ni de lógica propia.
+
+**Cambios:** `pf-pkg-platform-go` sube de `v0.1.9` a `v0.1.18`. Desde esa versión el `Ready` de la difusión Redis no hace Ping: falla solo hasta confirmar la primera suscripción, y una pérdida posterior de Redis no pone `/ready` en 503. La degradación la cubre el fallback por frescura de 15 s (ADR 26 §5). `go build ./...` pasa sin renombres de constantes. Se corrige el comentario de `Ready` del reconstructor de revocación, que decía que la réplica volvía a not-ready al perder el canal.
+
+**Archivos modificados:** `go.mod`, `go.sum`, `internal/autorizacion/reconstruccion.go`, `CHANGELOG.md`
+
 ## 2026-12-15 10:23 — Comentarios del canal: contrato de contexto del puerto y salto de línea (revisión de #132)
 
 **Para quién:** quien mantiene el bff. Solo comentarios; sin cambio de comportamiento, contrato ni respuesta.
