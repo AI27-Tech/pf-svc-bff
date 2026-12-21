@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-21 18:00 — README actualizado al estado de `pf-bff-d`
+
+**Para quién:** quien lee o mantiene el bff. Solo documentación; sin cambio de código, contrato ni comportamiento.
+
+**Cambios:** el README describía el scaffold de la fase (a) (seis rutas). Ahora lista las aristas y los puertos reales (identidad, operacion, catalogos, mensajeria, reportes, procesamiento), las rutas montadas por grupo con su audiencia y rol, el seguimiento del cliente con incidencias curadas, posiciones y canal de señal, la revocación (worker, snapshot, fallback a 15 s), las variables de entorno de `cmd/api` y la estructura actual. Se quitan las brechas de contrato que ya se cerraron (`stale` lo calcula bff, incidencias curadas implementadas) o que ya no aplican.
+
+**Archivos modificados:** `README.md`, `CHANGELOG.md`
+
 ## 2026-12-21 16:50 — Plataforma `v0.1.18`: el `Ready` de la difusión Redis ya no cae por un corte posterior (PR #73 de plataforma)
 
 **Para quién:** quien opera el servicio y lee `/ready`. Sin cambio de contrato ni de lógica propia.
