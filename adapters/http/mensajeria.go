@@ -8,6 +8,8 @@ import (
 	"time"
 
 	msgclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/mensajeria"
+	"github.com/AI27-Tech/pf-pkg-platform-go/auth"
+	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	bff "github.com/AI27-Tech/pf-svc-bff"
 	"github.com/AI27-Tech/pf-svc-bff/internal/errores"
 )
@@ -55,7 +57,16 @@ func conBearer(bearer string) msgclient.RequestEditorFn {
 // stream_resync_required, …), como DeRespuesta con operacion. Se lee del cuerpo
 // porque no todas las respuestas generadas traen un JSON409 tipado; sin
 // código en el cuerpo queda el conflicto genérico.
+//
+// Un 502/503/504 es mensajeria (o el balanceador / Service Connect delante de
+// ella) sin tareas sanas: indisponibilidad transitoria, igual que una conexión
+// rechazada, así que sale Degradado (ADR 17) y no Roto. Solo aplica a
+// mensajeria: DeStatus, compartido con los demás adaptadores, no cambia.
 func deMensajeria(op string, status int, cuerpo []byte) error {
+	switch status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return platformerrors.NewDegradado("bff: %s: mensajeria no disponible (status %d)", op, status)
+	}
 	var e msgclient.Error
 	if status == http.StatusConflict {
 		_ = json.Unmarshal(cuerpo, &e)
@@ -201,17 +212,44 @@ func (a *MensajeriaHTTP) CerrarEmergencia(ctx context.Context, bearer string, vi
 }
 
 // --- Conversación del viaje para el portal cliente (E9-T8) -----------------
-// La conversación se identifica por el viaje (DEC-029): el id de ruta es el
-// viaje_id. Misma mecánica que emergencias: presupuesto, propagación del Bearer
+// La conversación se identifica por el viaje (DEC-029): el id de ruta del portal
+// es el viaje_id y se resuelve a conversacion_id (conversacionID). Misma mecánica que emergencias: presupuesto, propagación del Bearer
 // y traducción de error. mensajeria autoriza por los claims (ADR 21 §6).
 
+// conversacionID traduce el id que entrega el handler al conversacion_id de
+// mensajeria. Solo la audiencia Cliente llega con viaje_id (portal,
+// /viajes/{id}/conversacion*): se resuelve con obtenerConversacionDeViaje. Con
+// audiencia interna (o sin claims) el id ya es el conversacion_id y pasa sin
+// cambio. Misma regla que tenía el adaptador en proceso de pf-svc-core.
+// shortcut: el tipo de id se infiere de la audiencia, no del puerto; separar los
+// métodos de viaje en MensajeriaPort y borrar este despacho cuando exista.
+// El ctx ya trae el presupuesto de la operación que llama.
+func (a *MensajeriaHTTP) conversacionID(ctx context.Context, op, bearer string, id msgclient.Id) (msgclient.Id, error) {
+	if c := auth.ClaimsFromContext(ctx); c == nil || c.Audiencia != auth.AudienciaCliente {
+		return id, nil
+	}
+	r, err := a.cli.ObtenerConversacionDeViajeWithResponse(ctx, id, conBearer(bearer))
+	if err != nil {
+		return msgclient.Id{}, errores.DeTransporte(op, err)
+	}
+	if r.JSON200 == nil {
+		return msgclient.Id{}, deMensajeria(op, r.StatusCode(), r.Body)
+	}
+	return r.JSON200.Id, nil
+}
+
 // ObtenerConversacion reenvía a mensajeria.obtenerConversacion. Devuelve el
-// Conversacion completo; el handler lo recorta a la vista de cliente.
-func (a *MensajeriaHTTP) ObtenerConversacion(ctx context.Context, bearer string, viajeID msgclient.Id) (*msgclient.Conversacion, error) {
+// Conversacion completo; el handler lo recorta a la vista de cliente. El id es
+// viaje_id (Cliente) o conversacion_id (interno); ver conversacionID.
+func (a *MensajeriaHTTP) ObtenerConversacion(ctx context.Context, bearer string, id msgclient.Id) (*msgclient.Conversacion, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
 	defer cancel()
 
-	resp, err := a.cli.ObtenerConversacionWithResponse(ctx, viajeID, conBearer(bearer))
+	convID, err := a.conversacionID(ctx, "ObtenerConversacion", bearer, id)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.cli.ObtenerConversacionWithResponse(ctx, convID, conBearer(bearer))
 	if err != nil {
 		return nil, errores.DeTransporte("ObtenerConversacion", err)
 	}
@@ -223,11 +261,15 @@ func (a *MensajeriaHTTP) ObtenerConversacion(ctx context.Context, bearer string,
 
 // ListarMensajes reenvía a mensajeria.listarMensajes. Pagina por secuencia
 // (antes_de/despues_de/limite); la respuesta trae hay_mas, no cursor.
-func (a *MensajeriaHTTP) ListarMensajes(ctx context.Context, bearer string, viajeID msgclient.Id, params msgclient.ListarMensajesParams) (*msgclient.PaginaMensajes, error) {
+func (a *MensajeriaHTTP) ListarMensajes(ctx context.Context, bearer string, id msgclient.Id, params msgclient.ListarMensajesParams) (*msgclient.PaginaMensajes, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
 	defer cancel()
 
-	resp, err := a.cli.ListarMensajesWithResponse(ctx, viajeID, &params, conBearer(bearer))
+	convID, err := a.conversacionID(ctx, "ListarMensajes", bearer, id)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.cli.ListarMensajesWithResponse(ctx, convID, &params, conBearer(bearer))
 	if err != nil {
 		return nil, errores.DeTransporte("ListarMensajes", err)
 	}
@@ -240,11 +282,15 @@ func (a *MensajeriaHTTP) ListarMensajes(ctx context.Context, bearer string, viaj
 // EnviarMensaje reenvía a mensajeria.enviarMensaje (idempotente por
 // client_message_id). 200 (reintento) o 201 (nuevo) traen el mensaje; el 409
 // (solo lectura tras el cierre) lo traduce DeStatus a conflicto.
-func (a *MensajeriaHTTP) EnviarMensaje(ctx context.Context, bearer string, viajeID msgclient.Id, body msgclient.EnviarMensajeEntrada) (*msgclient.Mensaje, error) {
+func (a *MensajeriaHTTP) EnviarMensaje(ctx context.Context, bearer string, id msgclient.Id, body msgclient.EnviarMensajeEntrada) (*msgclient.Mensaje, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
 	defer cancel()
 
-	resp, err := a.cli.EnviarMensajeWithResponse(ctx, viajeID, body, conBearer(bearer))
+	convID, err := a.conversacionID(ctx, "EnviarMensaje", bearer, id)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.cli.EnviarMensajeWithResponse(ctx, convID, body, conBearer(bearer))
 	if err != nil {
 		return nil, errores.DeTransporte("EnviarMensaje", err)
 	}
@@ -254,13 +300,9 @@ func (a *MensajeriaHTTP) EnviarMensaje(ctx context.Context, bearer string, viaje
 	if resp.JSON200 != nil {
 		return resp.JSON200, nil
 	}
-	// Propaga el codigo del 409 (conversacion_solo_lectura tras el cierre,
-	// DEC-030/DEC-041) para que el cliente lo distinga (Ola C).
-	var codigo string
-	if resp.JSON409 != nil {
-		codigo = resp.JSON409.Codigo
-	}
-	return nil, errores.DeRespuesta("EnviarMensaje", resp.StatusCode(), codigo)
+	// deMensajeria propaga el codigo del 409 (conversacion_solo_lectura tras el
+	// cierre, DEC-030/DEC-041) y mapea 502/503/504 a Degradado.
+	return nil, deMensajeria("EnviarMensaje", resp.StatusCode(), resp.Body)
 }
 
 // --- Bandeja y conversación interna del pool (E8-T15) ----------------------
