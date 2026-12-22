@@ -223,6 +223,9 @@ func (m *Module) Routes(mux *http.ServeMux) {
 	// Posiciones de la escolta (DEC-159): audiencia Interna, guarda de rol y
 	// alcance verificado con operacion antes de llamar a procesamiento.
 	mux.Handle("GET /api/v1/viajes/{id}/posiciones", protegido(http.HandlerFunc(m.handlers.ListarPosicionesViaje)))
+	// Lectura de flota para el mapa del dashboard (DEC-179): una lectura por
+	// petición en lugar de N de posiciones y N de canal.
+	mux.Handle("GET /api/v1/flota/estado-vivo", protegido(http.HandlerFunc(m.handlers.ListarEstadoVivoFlota)))
 	// /roster del Jefe Operativo y vehículos y custodios de /catalogos (tracer.39,
 	// E8-T21, DEC-142). Unidades: audiencia Interna, operacion decide el rol.
 	// Vehículos y custodios: el bff aplica la guarda de rol (catalogos no la

@@ -102,3 +102,19 @@ func (a *ProcesamientoHTTP) ObtenerCanalViaje(ctx context.Context, bearer string
 	}
 	return nil, errores.DeStatus("ObtenerCanalViaje", resp.StatusCode())
 }
+
+// ListarEstadoVivoFlota reenvía a procesamiento.listarEstadoVivoFlota (DEC-179).
+// Un 200 sin JSON no es una lectura válida: sale como error, no como página vacía.
+func (a *ProcesamientoHTTP) ListarEstadoVivoFlota(ctx context.Context, bearer string, params procclient.ListarEstadoVivoFlotaParams) (*procclient.EstadoVivoFlota, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.presupuesto)
+	defer cancel()
+
+	resp, err := a.cli.ListarEstadoVivoFlotaWithResponse(ctx, &params, conBearerProcesamiento(bearer))
+	if err != nil {
+		return nil, errores.DeTransporte("ListarEstadoVivoFlota", err)
+	}
+	if resp.JSON200 == nil {
+		return nil, errores.DeStatus("ListarEstadoVivoFlota", resp.StatusCode())
+	}
+	return resp.JSON200, nil
+}
