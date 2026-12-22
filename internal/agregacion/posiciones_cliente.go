@@ -13,7 +13,6 @@ import (
 	opclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/operacion"
 	"github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/roles"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tracking"
-	"github.com/google/uuid"
 )
 
 // TTLUmbralFrescura es cuánto vive el umbral de frescura en la caché del
@@ -78,7 +77,7 @@ func (h *Handlers) umbralFrescura(ctx context.Context, bearer string) (time.Dura
 	return v, true
 }
 
-// enCurso dice si el viaje reporta posición al cliente (DEC-159 #16.6).
+// enCurso dice si el viaje está en curso (DEC-159 #16.6); lo usa la lectura del canal interno.
 func enCurso(e estados.EstadoViaje) bool {
 	switch e {
 	case estados.EstadoEnEmbarque, estados.EstadoEnTransito, estados.EstadoEnDestino, estados.EstadoEnDescarga:
@@ -87,46 +86,12 @@ func enCurso(e estados.EstadoViaje) bool {
 	return false
 }
 
-// vistaSeguimiento compone la vista del cliente y le añade las posiciones de la
-// escolta si el viaje está en curso. Las posiciones son una pieza degradable
-// (bff.md (d)): si procesamiento no está o falla, el seguimiento sale igual sin
-// `posiciones`, con hitos, ETA e incidencias intactos. El detalle ya pasó por
-// operacion, que autoriza el viaje del cliente; tracking vuelve a verificar que
-// sea de su empresa (DEC-159 #16.13).
-// `posicion` (obsoleta) no se llena: `posiciones` la reemplaza y el contrato no
-// exige conservarla poblada.
-func (h *Handlers) vistaSeguimiento(ctx context.Context, bearer string, id uuid.UUID, d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
-	v := tracking.Componer(d)
-	if h.deps.Procesamiento == nil || !enCurso(estados.EstadoViaje(d.Viaje.Estado)) {
-		return v
-	}
-	pos, err := h.deps.Procesamiento.ListarPosicionesViaje(ctx, bearer, id)
-	if err != nil || pos == nil {
-		// Sin coordenadas ni identificadores en el log: solo qué viaje y el error.
-		slog.WarnContext(ctx, "bff: seguimiento sin posiciones, procesamiento no respondió", slog.String("viaje_id", id.String()), slog.Any("error", err))
-		return v
-	}
-	if len(pos.Posiciones) == 0 {
-		return v // sin posiciones no hay frescura que calcular ni umbral que leer
-	}
-	umbral, hayUmbral := h.umbralFrescura(ctx, bearer)
-	ahora := h.deps.Reloj()
-	out := make([]bffclient.PosicionEscoltaCliente, 0, len(pos.Posiciones))
-	for i, p := range pos.Posiciones {
-		fr := bffclient.Stale
-		if hayUmbral && ahora.Sub(p.LocatedAt) <= umbral {
-			fr = bffclient.EnVivo
-		}
-		// Se copian solo los campos del contrato: nunca unidad_id, payload, direccion
-		// ni estado_vehiculo (este último solo alimenta `movimiento`).
-		out = append(out, bffclient.PosicionEscoltaCliente{
-			Orden: i + 1, Lat: p.Lat, Lon: p.Lon, LocatedAt: p.LocatedAt,
-			Rumbo: p.Rumbo, Velocidad: p.Velocidad, Frescura: fr,
-			Movimiento: movimiento(p.EstadoVehiculo, p.Velocidad, ahora.Sub(p.LocatedAt), umbral, hayUmbral),
-		})
-	}
-	v.Posiciones = &out
-	return v
+// vistaSeguimiento compone la vista del cliente. No lleva posición de la
+// escolta, ni frescura, movimiento o dirección derivados de ella (DEC-172 #5):
+// el bff no llama a procesamiento para esta audiencia. `posicion` y `posiciones`
+// quedan ausentes.
+func vistaSeguimiento(d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
+	return tracking.Componer(d)
 }
 
 // ObtenerUmbralFrescura reenvía a catalogos.obtenerUmbralFrescura. Solo

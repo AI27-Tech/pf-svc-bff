@@ -317,7 +317,7 @@ func (h *Handlers) SeguirViaje(w http.ResponseWriter, r *http.Request) {
 	}
 	// Composicion pura de hitos (E2-T2/E2-T3). Traduce estado tecnico -> hito y
 	// colapsa el bucle multi-parada; el cliente nunca ve el token tecnico.
-	escribirJSON(w, http.StatusOK, h.vistaSeguimiento(ctx, r.Header.Get("Authorization"), id, *detalle))
+	escribirJSON(w, http.StatusOK, vistaSeguimiento(*detalle))
 }
 
 // TransicionarViajeCliente delega en operacion.transicionarViaje la única acción
@@ -370,7 +370,7 @@ func (h *Handlers) TransicionarViajeCliente(w http.ResponseWriter, r *http.Reque
 		escribirError(w, err)
 		return
 	}
-	escribirJSON(w, http.StatusOK, h.vistaSeguimiento(ctx, r.Header.Get("Authorization"), id, *detalle))
+	escribirJSON(w, http.StatusOK, vistaSeguimiento(*detalle))
 }
 
 // TransicionarViaje registra una transición de estado validada desde la

@@ -70,11 +70,12 @@ función pura (`tracking.Componer`):
   (E2-T3, DEC-006), sin exponer el tipo interno.
 - Reenvía `cancelacion_con_penalizacion` (DEC-148 #14).
 
-Además, el seguimiento incluye las posiciones de la escolta con su frescura y su
-`movimiento` (DEC-159, `internal/agregacion/posiciones_cliente.go`). El umbral
-de frescura vive en `catalogos` y `bff` lo guarda en una caché en proceso de 30
-s (`TTLUmbralFrescura`), sin consumir `catalogo.actualizado`. La cadencia de
-polling es configuración del cliente, no contrato.
+El seguimiento del cliente no incluye la posición de la escolta: ni `posicion`,
+ni `posiciones`, ni frescura, movimiento o dirección, y no llama a
+`procesamiento` (DEC-172 #5). El umbral de frescura vive en `catalogos` y `bff`
+lo guarda en una caché en proceso de 30 s (`TTLUmbralFrescura`), sin consumir
+`catalogo.actualizado`; solo lo usan las rutas internas. La cadencia de polling
+es configuración del cliente, no contrato.
 
 El detalle interno (`/detalle`) y `/posiciones` añaden el `canal` de señal
 (`normal` o `caido`, DEC-170): `bff` lo lee de `procesamiento` en paralelo con
