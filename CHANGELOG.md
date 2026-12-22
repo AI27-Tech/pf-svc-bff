@@ -2,7 +2,7 @@
 
 ## 2026-12-22 11:46 — `obtenerViajeInterno` llena `ViajeInterno.cliente` con el nombre del cliente (DEC-184)
 
-**Para quién:** el panel interno (detalle del viaje). Cambia la respuesta de `GET /api/v1/viajes/{id}/detalle`; el campo es aditivo. **Pin de desarrollo:** `api-client-go` queda en la pseudo-versión del merge `8529af6` de `pf-pkg-contracts` (#201, ola `tracer.57` aún sin publicar); hay que convertirlo al freeze `tracer.57` antes de promover a `-q`/`-m`. **No fusionar a `-d` hasta que el portal interno suba el pin del contrato** (`ViajeInterno` tiene `additionalProperties: false`).
+**Para quién:** el panel interno (detalle del viaje). Cambia la respuesta de `GET /api/v1/viajes/{id}/detalle`; el campo es aditivo. **Contrato:** `api-client-go` queda en el freeze `v0.1.0-tracer.57` (ya publicado: tags raíz y `packages/api-client-go/`, commit `171e264` de `pf-contracts-m`). **No fusionar a `-d` hasta que el portal interno suba el pin del contrato** (`ViajeInterno` tiene `additionalProperties: false`).
 
 **Cambios:**
 - `obtenerViajeInterno` agrega `viaje.cliente` (`id` y `nombre`) con una sola lectura por lote a catalogos (`clientesPorLote`, la misma de la bandeja). Un cliente con nombre vacío o que ya no está en catalogos sale solo con `id` (el contrato deja `nombre` ausente; el vacío se normaliza a ausente en el detalle; la bandeja aún emite `"nombre":""`, ver pendiente); un viaje sin `cliente_id` no lleva el campo ni consulta catalogos.
@@ -10,7 +10,7 @@
 - `transicionarViaje`, `fijarEta`, `completarFechaHora` y la audiencia Cliente no lo llenan.
 - Pruebas en `viaje_interno_cliente_test.go` (incluye nombre vacío, 401/403 contra timeout/5xx con aserción de que el log no filtra URL, token ni nombre, sin puerto de catalogos, y orden alcance→catalogos); se verificó cada rama con mutaciones.
 - **Pendiente (bandeja):** `handlers.go` y `solicitudes.go` asignan `&cl.Nombre` sin normalizar el vacío; no se tocaron en este PR.
-- `go.mod` y `go.sum`: `api-client-go` de `v0.1.0-tracer.56` a `v0.1.0-tracer.20.0.20261222174308-8529af6ad35d` (el SHA `8529af6ad35ddb256f53ecdb4564e41ae29781c0`); sin cascada de otros módulos AI27 y sin renombres de constantes.
+- `go.mod` y `go.sum`: `api-client-go` de `v0.1.0-tracer.56` a `v0.1.0-tracer.57` (freeze); sin cascada de otros módulos AI27 y sin renombres de constantes.
 
 **Archivos modificados:** `go.mod`, `go.sum`, `internal/agregacion/flujo_interno.go`, `internal/agregacion/viaje_interno_cliente_test.go`, `CHANGELOG.md`
 
