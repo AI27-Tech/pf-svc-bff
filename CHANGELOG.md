@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.59` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222231515-a9b6aa88404d` a `v0.1.0-tracer.59` (ref `v0.1.0-tracer.59`). `go build` y `go vet` sin cambios de código.
+
 ## 2026-12-22 16:56 — `ViajeSeguimiento` lleva `origen`, `destinos` y `fecha_hora_servicio` (DEC-167 #9, DEC-187, DT-42, contrato tracer.59)
 
 **Para quién:** el portal del cliente (detalle del viaje sin leer el listado) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (pseudo-versión `v0.1.0-tracer.20.0.20261222231515-a9b6aa88404d`, SHA `a9b6aa88404d`, cabeza de `pf-contracts-d` (incluye el PR #211, solo descripciones; el #209 trajo los tres campos), canal `dev`): ordena por debajo de `tracer.58` en Go y no debe promoverse así. Se convierte al freeze `tracer.59` tras su publicación. `pf-svc-core` no debe subir este pin. El PR #145 (`ViajeInterno.cliente`) no toca `go.mod` ni `go.sum`; el choque con él es textual en este `CHANGELOG.md`, y el segundo que se fusione lo resuelve.
