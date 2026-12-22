@@ -1120,3 +1120,14 @@ func TestTransicionarViajeClienteLlenaDatosDelViajeSinArribo(t *testing.T) {
 		&auth.Claims{SesionID: "s", Subject: "u", Audiencia: auth.AudienciaCliente})
 	verificarDatosDelViaje(t, rec)
 }
+
+func TestSeguirViajeSinParadasVaDestinosVacio(t *testing.T) {
+	id := uuid.MustParse("77777777-7777-7777-7777-77777777777a")
+	d := detalleConParadas(id, string(estados.EstadoAprobado))
+	d.Viaje.Destinos = nil
+	h := NewHandlers(Deps{Operacion: &fakeOperacion{detalle: d}})
+	rec := hacerPeticionConPathID(t, h.SeguirViaje, id.String(), &auth.Claims{SesionID: "s", Subject: "u"})
+	if !strings.Contains(rec.Body.String(), `"destinos":[]`) {
+		t.Errorf("se esperaba destinos:[] y no null; cuerpo: %s", rec.Body.String())
+	}
+}

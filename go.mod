@@ -10,7 +10,7 @@ go 1.27
 // identidad, ambas HTTP via cliente generado, que no implican requerir esos
 // modulos.
 require (
-	github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go v0.1.0-tracer.20.0.20261222225346-0b68fb75eac4
+	github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go v0.1.0-tracer.20.0.20261222231515-a9b6aa88404d
 	github.com/AI27-Tech/pf-pkg-platform-go v0.1.18
 	github.com/google/uuid v1.6.0
 	github.com/oapi-codegen/runtime v1.7.0
