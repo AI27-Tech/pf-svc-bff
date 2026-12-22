@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-22 — `GET /api/v1/flota/estado-vivo` (`listarEstadoVivoFlota`, DEC-179, contrato tracer.58)
+
+**Para quién:** el panel interno (mapa del dashboard) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (SHA `968502584a77`, canal `dev`): hay que convertirlo al freeze `v0.1.0-tracer.58` antes de promover.
+
+**Cambios:**
+- Nueva ruta interna: una página (hasta 200) de viajes en curso con sus posiciones y `canal` una vez. Roles como `listarPosicionesViaje` (`jefe_operativo`, `administrador`, `monitorista`, `supervisor`, `coordinador`); `reaccion`, `ejecutivo`, `cotizacion` y Cliente reciben 403.
+- Alcance una vez por petición: `jefe_operativo` y `administrador` leen `alcance=todos`; los demás, sus clientes efectivos (`obtenerMiAlcance`). `alcance` y `cliente_id` de la petición se ignoran; solo se lee `cursor`, que viaja opaco.
+- Usuario sin clientes: 200 con `viajes` vacía y `generado_en` del bff, sin llamar a `procesamiento`. Más de 150 clientes únicos: 409 `alcance_excede_limite` (métrica `bff.flota.alcance_excede_limite`, sin ids en logs). Si falla la lectura a `procesamiento`: 503 (métrica `bff.flota.procesamiento.fallos`); un 400 de `procesamiento` (cursor) sale 400.
+- `movimiento` se calcula como en `listarPosicionesViaje` (umbral leído una vez por petición; sin umbral se omite). `direccion` solo viaja a la audiencia Interna y no se registra.
+- `ProcesamientoPort` gana `ListarEstadoVivoFlota`: el adaptador en proceso de `pf-svc-core` debe implementarlo antes de subir este bff.
+- `aPosicionUnidad` y `aCanal` se extraen para compartirlos con las lecturas existentes (sin cambio de comportamiento).
+
+**Archivos:** `internal/agregacion/flota.go`, `internal/agregacion/ports.go`, `internal/agregacion/flujo_interno.go`, `internal/agregacion/canal.go`, `adapters/http/procesamiento.go`, `bff.go`, `go.mod`, `go.sum` y pruebas.
+
 ## 2026-12-21 18:00 — README actualizado al estado de `pf-bff-d`
 
 **Para quién:** quien lee o mantiene el bff. Solo documentación; sin cambio de código, contrato ni comportamiento.

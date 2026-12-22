@@ -404,4 +404,10 @@ type ProcesamientoPort interface {
 	// salir. Una implementación que ignore ctx retiene la petición hasta que
 	// termine.
 	ObtenerCanalViaje(ctx context.Context, bearer string, viajeID procclient.Id) (*procclient.CanalSenal, error)
+	// ListarEstadoVivoFlota reenvía a procesamiento.listarEstadoVivoFlota (DEC-179,
+	// tracer.58): UNA página de viajes en curso con sus posiciones. params.Alcance
+	// y params.ClienteId los fija SOLO el bff, desde el token; el cursor viaja
+	// opaco. Devuelve error ante cualquier status que no sea 200 (el 400 de un
+	// cursor inválido llega como Validación).
+	ListarEstadoVivoFlota(ctx context.Context, bearer string, params procclient.ListarEstadoVivoFlotaParams) (*procclient.EstadoVivoFlota, error)
 }
