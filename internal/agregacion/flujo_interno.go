@@ -541,20 +541,26 @@ func (h *Handlers) ListarPosicionesViaje(w http.ResponseWriter, r *http.Request)
 func aPosicionesViaje(p procclient.PosicionesViaje, ahora time.Time, umbral time.Duration, hayUmbral bool) bffclient.PosicionesViaje {
 	out := bffclient.PosicionesViaje{ViajeId: p.ViajeId, Posiciones: make([]bffclient.PosicionUnidad, 0, len(p.Posiciones))}
 	for _, x := range p.Posiciones {
-		out.Posiciones = append(out.Posiciones, bffclient.PosicionUnidad{
-			UnidadId:       x.UnidadId,
-			Fuente:         bffclient.PosicionUnidadFuente(x.Fuente),
-			Objeto:         bffclient.PosicionUnidadObjeto(x.Objeto),
-			Lat:            x.Lat,
-			Lon:            x.Lon,
-			LocatedAt:      x.LocatedAt,
-			ReceivedAt:     x.ReceivedAt,
-			Rumbo:          x.Rumbo,
-			Velocidad:      x.Velocidad,
-			EstadoVehiculo: x.EstadoVehiculo,
-			Direccion:      x.Direccion,
-			Movimiento:     movimiento(x.EstadoVehiculo, x.Velocidad, ahora.Sub(x.LocatedAt), umbral, hayUmbral),
-		})
+		out.Posiciones = append(out.Posiciones, aPosicionUnidad(x, ahora, umbral, hayUmbral))
 	}
 	return out
+}
+
+// aPosicionUnidad traduce una posición de procesamiento a la de bff y le calcula
+// `movimiento`. La comparten listarPosicionesViaje y listarEstadoVivoFlota.
+func aPosicionUnidad(x procclient.PosicionUnidad, ahora time.Time, umbral time.Duration, hayUmbral bool) bffclient.PosicionUnidad {
+	return bffclient.PosicionUnidad{
+		UnidadId:       x.UnidadId,
+		Fuente:         bffclient.PosicionUnidadFuente(x.Fuente),
+		Objeto:         bffclient.PosicionUnidadObjeto(x.Objeto),
+		Lat:            x.Lat,
+		Lon:            x.Lon,
+		LocatedAt:      x.LocatedAt,
+		ReceivedAt:     x.ReceivedAt,
+		Rumbo:          x.Rumbo,
+		Velocidad:      x.Velocidad,
+		EstadoVehiculo: x.EstadoVehiculo,
+		Direccion:      x.Direccion,
+		Movimiento:     movimiento(x.EstadoVehiculo, x.Velocidad, ahora.Sub(x.LocatedAt), umbral, hayUmbral),
+	}
 }

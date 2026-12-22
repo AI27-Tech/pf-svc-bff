@@ -118,9 +118,18 @@ func (l *lecturaCanal) resultado(ctx context.Context, estado opclient.EstadoViaj
 	if l.canal == nil { // 204: viaje no afectado, o fallo
 		return nil
 	}
-	switch l.canal.Estado {
+	return aCanal(l.canal)
+}
+
+// aCanal traduce el canal de procesamiento; un `estado` que el bff no conoce es
+// «sin aviso» (nil).
+func aCanal(c *procclient.CanalSenal) *bffclient.CanalSenal {
+	if c == nil {
+		return nil
+	}
+	switch c.Estado {
 	case procclient.EstadoCanalSenalNormal, procclient.EstadoCanalSenalCaido:
-		return &bffclient.CanalSenal{Estado: bffclient.EstadoCanalSenal(l.canal.Estado), Desde: l.canal.Desde}
+		return &bffclient.CanalSenal{Estado: bffclient.EstadoCanalSenal(c.Estado), Desde: c.Desde}
 	}
 	return nil
 }

@@ -68,7 +68,9 @@ func (h *Handlers) umbralFrescura(ctx context.Context, bearer string) (time.Dura
 	}
 	u, err := h.deps.Catalogos.ObtenerUmbralFrescura(ctx, bearer)
 	if err != nil || u == nil || u.UmbralSegundos < 1 {
-		slog.WarnContext(ctx, "bff: umbral de frescura no disponible, las posiciones se marcan stale", slog.Any("error", err))
+		// Solo el motivo: el error del adaptador no debe llegar al log tal cual.
+		motivo, _ := motivoFalloCanal(err)
+		slog.WarnContext(ctx, "bff: umbral de frescura no disponible, las posiciones se marcan stale", slog.String("motivo", motivo))
 		return 0, false
 	}
 	v := time.Duration(u.UmbralSegundos) * time.Second

@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.58` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222182427-968502584a77` a `v0.1.0-tracer.58` (ref `v0.1.0-tracer.58`). `go build` y `go vet` sin cambios de código.
+- Convierte el pin de desarrollo del PR #146 (lectura de la flota, canal dev) al freeze publicado `tracer.58` (DEC-185). Con esto el bff ya no lleva pseudo-versión.
+- **Condición de promoción:** los servicios de la lectura de flota no se promueven a `-q` sin la confirmación de Daniel de que ningún listener enruta tráfico de usuarios hacia `tracking` (DT-45). El PR #145 (`ViajeInterno.cliente`, borrador) fija `tracer.57` en la misma línea de `go.mod`: al rebasarse sobre este, toma `tracer.58`.
+
+## 2026-12-22 12:51 — `GET /api/v1/flota/estado-vivo` (`listarEstadoVivoFlota`, DEC-179, contrato tracer.58)
+
+**Para quién:** el panel interno (mapa del dashboard) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (pseudo-versión, SHA `968502584a77`, canal `dev`) y no debe promoverse así: hay que convertirlo al freeze `v0.1.0-tracer.58` tras el tag. Por precedencia semver la pseudo-versión pesa menos que `v0.1.0-tracer.56`, así que cuando `pf-svc-core` suba a este bff debe subir **en el mismo cambio** su pin de contratos a `tracer.58`; si no, el módulo resuelve `tracer.56` y `core` no compila (falta `ListarEstadoVivoFlotaParams`). El PR #145 (`tracer.57`) toca la misma línea de `go.mod` y `go.sum`: ambos deben adoptar `tracer.58` tras el tag; el que se fusione primero se rebasa y el segundo toma `tracer.58`.
+
+**Cambios:**
+- Nueva ruta interna: una página (hasta 200) de viajes en curso con sus posiciones y `canal` una vez. Roles como `listarPosicionesViaje` (`jefe_operativo`, `administrador`, `monitorista`, `supervisor`, `coordinador`); `reaccion`, `ejecutivo`, `cotizacion` y Cliente reciben 403.
+- Alcance una vez por petición: `jefe_operativo` y `administrador` leen `alcance=todos`; los demás, sus clientes efectivos (`obtenerMiAlcance`). `alcance` y `cliente_id` de la petición se ignoran; solo se lee `cursor`, que viaja opaco.
+- Usuario sin clientes: 200 con `viajes` vacía y `generado_en` del bff, sin llamar a `procesamiento`. Más de 150 clientes únicos: 409 `alcance_excede_limite` (métrica `bff.flota.alcance_excede_limite`, sin ids en logs). Si falla la lectura a `procesamiento`: 503 (métrica `bff.flota.procesamiento.fallos`). Un 400 de `procesamiento` es 400 «cursor inválido» solo si el usuario mandó `cursor`; sin cursor es un defecto del bff y sale 503 con métrica y log Error. Un 401/403 de `procesamiento` también sale 503 (el contrato dice «devuelve un error → 503»), pero se registra en Error (`procesamiento rechazó la lectura de flota`, `componente=procesamiento`, `status`): indica token o configuración rotos. Timeouts y 5xx siguen en Warn.
+- Plazo total de la petición: 4 s (`presupuestoFlota`), además de los 2 s de identidad, procesamiento y catalogos. Las tres llamadas son secuenciales y su suma sería 6 s; con 4 s caben alcance y procesamiento completos y el umbral (degradable) no alarga la petición. El panel sondea cada 15 s.
+- Logs sin datos sensibles: el error de transporte de `net/http` lleva la URL completa (hasta 150 `cliente_id`, cursor, host). `errores.DeTransporte` ya no conserva esa causa (solo `context.DeadlineExceeded`/`Canceled` desnudos) y el log de la ruta registra solo motivo y status. Aplica a todos los adaptadores que usan `DeTransporte`. Efecto en métricas: un timeout de red sin contexto vencido (p. ej. de dial o de E/S) antes salía como `motivo=red` en `bff.canal_senal.fallos` (`motivoFalloCanal`, `DeTransporte` lo conservaba como `Degradado` genérico) y ahora sale `motivo=timeout`; la serie `red` baja y `timeout` sube. Los logs de canal, posiciones, solicitudes y enlace-motive ya no distinguen `connection refused`, DNS ni TLS (dicen «fallo de transporte aguas abajo»): costo aceptado.
+- `movimiento` se calcula como en `listarPosicionesViaje` (umbral leído una vez por petición; sin umbral se omite). `direccion` solo viaja a la audiencia Interna y no se registra.
+- `ProcesamientoPort` gana `ListarEstadoVivoFlota`. No rompe a `pf-svc-core`: no hay otro implementador del puerto, `core` usa el adaptador HTTP de este bff (`procesamientoDesdeEnv` devuelve `bffhttp.NewProcesamientoHTTP`); basta subir su pin de bff y de contratos (ver arriba).
+- `aPosicionUnidad` y `aCanal` se extraen para compartirlos con las lecturas existentes (sin cambio de comportamiento).
+
+**Archivos:** `internal/agregacion/flota.go`, `internal/agregacion/ports.go`, `internal/agregacion/flujo_interno.go`, `internal/agregacion/canal.go`, `internal/agregacion/posiciones_cliente.go`, `internal/errores/errores.go`, `adapters/http/procesamiento.go`, `bff.go`, `go.mod`, `go.sum` y pruebas.
+
+## 2026-12-21 18:00 — README actualizado al estado de `pf-bff-d`
+
+**Para quién:** quien lee o mantiene el bff. Solo documentación; sin cambio de código, contrato ni comportamiento.
+
+**Cambios:** el README describía el scaffold de la fase (a) (seis rutas). Ahora lista las aristas y los puertos reales (identidad, operacion, catalogos, mensajeria, reportes, procesamiento), las rutas montadas por grupo con su audiencia y rol, el seguimiento del cliente con incidencias curadas, posiciones y canal de señal, la revocación (worker, snapshot, fallback a 15 s), las variables de entorno de `cmd/api` y la estructura actual. Se quitan las brechas de contrato que ya se cerraron (`stale` lo calcula bff, incidencias curadas implementadas) o que ya no aplican.
+
+**Archivos modificados:** `README.md`, `CHANGELOG.md`
 ## 2026-12-21 17:54 — El adaptador HTTP de mensajeria resuelve viaje→conversación para el Cliente y trata 502/503/504 como degradado (hallazgo de la revisión de pf-svc-core #136)
 
 **Para quién:** quien despliega `core` con `mensajeria` como proceso aparte y el portal cliente. Cambia comportamiento observable.
