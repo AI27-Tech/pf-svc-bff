@@ -1038,3 +1038,96 @@ func TestTransicionarViajeInternoPropagaConflicto409(t *testing.T) {
 		t.Fatalf("status = %d, se esperaba 409 propagado de operacion; cuerpo: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// detalleConParadas es un viaje con tres paradas, `arribo` en true en todas, cita
+// solo en la segunda y fecha de servicio, para las pruebas de datos del viaje.
+func detalleConParadas(id uuid.UUID, estado string) *opclient.ViajeDetalle {
+	cita := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	servicio := time.Date(2026, 12, 23, 8, 30, 0, 0, time.UTC)
+	return &opclient.ViajeDetalle{
+		Viaje: opclient.Viaje{
+			Id: id, Estado: opclient.EstadoViaje(estado), Origen: "Veracruz",
+			FechaHoraServicio: &servicio,
+			Destinos: []opclient.Destino{
+				{Nombre: "Puebla", Arribo: ptr(true)},
+				{Nombre: "CDMX", NumeroEnvio: ptr("ENV-2"), FechaCita: &cita, Arribo: ptr(true)},
+				{Nombre: "Toluca", Arribo: ptr(true)},
+			},
+		},
+		CondicionesActivas: []opclient.CondicionAbierta{},
+	}
+}
+
+// verificarDatosDelViaje revisa el JSON crudo que recibe el cliente: los tres
+// campos, el orden de las paradas y que `arribo` no aparece (DEC-172, DEC-187 #2).
+func verificarDatosDelViaje(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, se esperaba 200; cuerpo: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "arribo") {
+		t.Errorf("el JSON del cliente no debe traer arribo: %s", rec.Body.String())
+	}
+	var got struct {
+		Origen            string     `json:"origen"`
+		FechaHoraServicio *time.Time `json:"fecha_hora_servicio"`
+		Destinos          []struct {
+			Nombre      string     `json:"nombre"`
+			NumeroEnvio *string    `json:"numero_envio"`
+			FechaCita   *time.Time `json:"fecha_cita"`
+		} `json:"destinos"`
+	}
+	decodificarCuerpo(t, rec, &got)
+	if got.Origen != "Veracruz" || got.FechaHoraServicio == nil {
+		t.Errorf("origen = %q, fecha_hora_servicio = %v", got.Origen, got.FechaHoraServicio)
+	}
+	if len(got.Destinos) != 3 || got.Destinos[0].Nombre != "Puebla" || got.Destinos[1].Nombre != "CDMX" || got.Destinos[2].Nombre != "Toluca" {
+		t.Fatalf("destinos = %+v, se esperaban Puebla, CDMX, Toluca en ese orden", got.Destinos)
+	}
+	if got.Destinos[1].FechaCita == nil || got.Destinos[1].NumeroEnvio == nil || got.Destinos[0].FechaCita != nil {
+		t.Errorf("fecha_cita/numero_envio mal mapeados: %+v", got.Destinos)
+	}
+}
+
+func TestSeguirViajeLlenaDatosDelViajeSinArribo(t *testing.T) {
+	id := uuid.MustParse("77777777-7777-7777-7777-777777777777")
+	fakeOp := &fakeOperacion{detalle: detalleConParadas(id, string(estados.EstadoEnTransito))}
+	h := NewHandlers(Deps{Operacion: fakeOp})
+	rec := hacerPeticionConPathID(t, h.SeguirViaje, id.String(), &auth.Claims{SesionID: "s", Subject: "u"})
+	verificarDatosDelViaje(t, rec)
+}
+
+func TestSeguirViajeSinFechaDeServicioVaNula(t *testing.T) {
+	id := uuid.MustParse("77777777-7777-7777-7777-777777777778")
+	d := detalleConParadas(id, string(estados.EstadoAprobado))
+	d.Viaje.FechaHoraServicio = nil
+	h := NewHandlers(Deps{Operacion: &fakeOperacion{detalle: d}})
+	rec := hacerPeticionConPathID(t, h.SeguirViaje, id.String(), &auth.Claims{SesionID: "s", Subject: "u"})
+	if !strings.Contains(rec.Body.String(), `"fecha_hora_servicio":null`) {
+		t.Errorf("se esperaba fecha_hora_servicio:null; cuerpo: %s", rec.Body.String())
+	}
+}
+
+func TestTransicionarViajeClienteLlenaDatosDelViajeSinArribo(t *testing.T) {
+	id := uuid.MustParse("77777777-7777-7777-7777-777777777779")
+	fakeOp := &fakeOperacion{
+		transicionarViaje: &opclient.Viaje{Id: id, Estado: opclient.EstadoViaje(estados.EstadoCanceladoPorCliente), Origen: "Veracruz"},
+		detalle:           detalleConParadas(id, string(estados.EstadoCanceladoPorCliente)),
+	}
+	h := NewHandlers(Deps{Operacion: fakeOp})
+	rec := hacerPeticionPostConPathID(t, h.TransicionarViajeCliente, id.String(),
+		bffclient.TransicionEntrada{AEstado: "CANCELADO_POR_CLIENTE", Causa: ptr("ya no lo necesito")},
+		&auth.Claims{SesionID: "s", Subject: "u", Audiencia: auth.AudienciaCliente})
+	verificarDatosDelViaje(t, rec)
+}
+
+func TestSeguirViajeSinParadasVaDestinosVacio(t *testing.T) {
+	id := uuid.MustParse("77777777-7777-7777-7777-77777777777a")
+	d := detalleConParadas(id, string(estados.EstadoAprobado))
+	d.Viaje.Destinos = nil
+	h := NewHandlers(Deps{Operacion: &fakeOperacion{detalle: d}})
+	rec := hacerPeticionConPathID(t, h.SeguirViaje, id.String(), &auth.Claims{SesionID: "s", Subject: "u"})
+	if !strings.Contains(rec.Body.String(), `"destinos":[]`) {
+		t.Errorf("se esperaba destinos:[] y no null; cuerpo: %s", rec.Body.String())
+	}
+}

@@ -409,3 +409,58 @@ func viajeDetalle(estado opclient.EstadoViaje, eta *time.Time) opclient.ViajeDet
 
 // compile-time: la vista producida es del tipo del contrato de bff.
 var _ bffclient.ViajeSeguimiento = Componer(opclient.ViajeDetalle{})
+
+// TestComponerDatosDelViaje: origen, destinos y fecha del servicio (DEC-167 #9).
+// Las paradas salen en el orden de operacion, con solo nombre, numero_envio y
+// fecha_cita; `arribo` nunca llega al cliente (DEC-172, DEC-187 #2).
+func TestComponerDatosDelViaje(t *testing.T) {
+	cita := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	servicio := time.Date(2026, 12, 23, 8, 30, 0, 0, time.UTC)
+	envio := "ENV-2"
+	si := true
+	d := viajeDetalle(opclient.EstadoViaje(estados.EstadoEnTransito), nil)
+	d.Viaje.Origen = "Veracruz"
+	d.Viaje.FechaHoraServicio = &servicio
+	d.Viaje.Destinos = []opclient.Destino{
+		{Nombre: "Puebla", Arribo: &si},
+		{Nombre: "CDMX", NumeroEnvio: &envio, FechaCita: &cita, Arribo: &si},
+		{Nombre: "Toluca"},
+	}
+
+	got := Componer(d)
+
+	if got.Origen == nil || *got.Origen != "Veracruz" {
+		t.Errorf("origen = %v, se esperaba Veracruz", got.Origen)
+	}
+	if got.FechaHoraServicio == nil || !got.FechaHoraServicio.Equal(servicio) {
+		t.Errorf("fecha_hora_servicio = %v, se esperaba %v", got.FechaHoraServicio, servicio)
+	}
+	if got.Destinos == nil || len(*got.Destinos) != 3 {
+		t.Fatalf("destinos = %v, se esperaban 3", got.Destinos)
+	}
+	ds := *got.Destinos
+	for i, n := range []string{"Puebla", "CDMX", "Toluca"} {
+		if ds[i].Nombre != n {
+			t.Errorf("destinos[%d] = %q, se esperaba %q (orden de las paradas)", i, ds[i].Nombre, n)
+		}
+	}
+	if ds[0].FechaCita != nil || ds[0].NumeroEnvio != nil {
+		t.Errorf("parada sin cita ni envio: fecha_cita=%v numero_envio=%v, se esperaba nulo", ds[0].FechaCita, ds[0].NumeroEnvio)
+	}
+	if ds[1].FechaCita == nil || !ds[1].FechaCita.Equal(cita) || ds[1].NumeroEnvio == nil || *ds[1].NumeroEnvio != envio {
+		t.Errorf("destinos[1] = %+v, se esperaban cita y envio", ds[1])
+	}
+}
+
+// Sin fecha de servicio, el campo es nulo; sin paradas, la lista es vacia (no nula).
+func TestComponerViajeSinFechaNiParadas(t *testing.T) {
+	d := viajeDetalle(opclient.EstadoViaje(estados.EstadoAprobado), nil)
+	d.Viaje.Destinos = nil
+	got := Componer(d)
+	if got.FechaHoraServicio != nil {
+		t.Errorf("fecha_hora_servicio = %v, se esperaba nulo", got.FechaHoraServicio)
+	}
+	if got.Destinos == nil || len(*got.Destinos) != 0 {
+		t.Errorf("destinos = %v, se esperaba lista vacia", got.Destinos)
+	}
+}

@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.59` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222231515-a9b6aa88404d` a `v0.1.0-tracer.59` (ref `v0.1.0-tracer.59`). `go build` y `go vet` sin cambios de código.
+
+## 2026-12-22 16:56 — `ViajeSeguimiento` lleva `origen`, `destinos` y `fecha_hora_servicio` (DEC-167 #9, DEC-187, DT-42, contrato tracer.59)
+
+**Para quién:** el portal del cliente (detalle del viaje sin leer el listado) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (pseudo-versión `v0.1.0-tracer.20.0.20261222231515-a9b6aa88404d`, SHA `a9b6aa88404d`, cabeza de `pf-contracts-d` (incluye el PR #211, solo descripciones; el #209 trajo los tres campos), canal `dev`): ordena por debajo de `tracer.58` en Go y no debe promoverse así. Se convierte al freeze `tracer.59` tras su publicación. `pf-svc-core` no debe subir este pin. El PR #145 (`ViajeInterno.cliente`) no toca `go.mod` ni `go.sum`; el choque con él es textual en este `CHANGELOG.md`, y el segundo que se fusione lo resuelve.
+
+**Cambios:**
+- `seguirViaje` y `transicionarViajeCliente` llenan `origen`, `destinos` y `fecha_hora_servicio` del viaje que `operacion` ya devuelve; sin llamadas nuevas. Ambas rutas comparten `tracking.Componer`, y la transición ya releía el viaje.
+- `destinos` sale como `DestinoCliente` (solo `nombre`, `numero_envio` y `fecha_cita`) en el orden de las paradas. `arribo` nunca llega al cliente (DEC-172 #1 y #3, DEC-187 #2). Sin paradas, `[]` (no `null`; con prueba de JSON crudo).
+- `fecha_hora_servicio` es `null` si el viaje no tiene fecha.
+- Los tres campos no llevan posición, dirección ni datos internos. `posiciones` ya no se llena para el cliente (PR #151, DEC-172 #5).
+
+**Archivos:** `internal/tracking/tracking.go`, `internal/tracking/tracking_test.go`, `internal/agregacion/handlers_test.go`, `go.mod`, `go.sum`.
+
 ## 2026-12-22 — URGENTE: el seguimiento del cliente deja de llevar la posición de la escolta (DEC-172 #5)
 
 **Para quién:** quien despliega el `bff` y el equipo del portal del cliente. **Es un defecto preexistente, no una regresión de este cambio:** desde DEC-159 `seguirViaje` y `transicionarViajeCliente` llaman a `procesamiento` con el Bearer del cliente y llenan `posiciones` (lat, lon, rumbo, velocidad, frescura, movimiento) en viajes en curso. DEC-172 #1 decidió que el cliente no recibe la posición de la escolta de ninguna manera, y #5 que el recorte es del servidor y sale primero. **`pf-bff-m` (v0.1.37) lo trae**: tras la promoción hay que subir el pin del `bff` en `pf-svc-core`.
