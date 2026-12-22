@@ -4,6 +4,8 @@
 
 **Cambios:**
 - `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222182427-968502584a77` a `v0.1.0-tracer.58` (ref `v0.1.0-tracer.58`). `go build` y `go vet` sin cambios de código.
+- Convierte el pin de desarrollo del PR #146 (lectura de la flota, canal dev) al freeze publicado `tracer.58` (DEC-185). Con esto el bff ya no lleva pseudo-versión.
+- **Condición de promoción:** los servicios de la lectura de flota no se promueven a `-q` sin la confirmación de Daniel de que ningún listener enruta tráfico de usuarios hacia `tracking` (DT-45). El PR #145 (`ViajeInterno.cliente`, borrador) fija `tracer.57` en la misma línea de `go.mod`: al rebasarse sobre este, toma `tracer.58`.
 
 ## 2026-12-22 12:51 — `GET /api/v1/flota/estado-vivo` (`listarEstadoVivoFlota`, DEC-179, contrato tracer.58)
 
