@@ -3,7 +3,6 @@ package agregacion
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -113,135 +112,6 @@ func hSeguimiento(estado opclient.EstadoViaje, pr ProcesamientoPort, cat Catalog
 	return NewHandlers(Deps{Operacion: viajeEn(estado), Procesamiento: pr, Catalogos: cat, Reloj: relojFijo})
 }
 
-// TestSeguirViajeFrescuraYOrden: en_vivo si la edad es <= umbral (borde
-// incluido), stale si lo excede; orden 1..n en el orden de procesamiento; 0 de
-// rumbo y velocidad se conserva; el Bearer del cliente viaja a procesamiento y
-// al umbral.
-func TestSeguirViajeFrescuraYOrden(t *testing.T) {
-	pr := &fakeProcesamiento{resp: posicionesAt(60*time.Second, 300*time.Second, 301*time.Second)}
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-	rec, v := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
-	if rec.Code != http.StatusOK || v.Posiciones == nil || len(*v.Posiciones) != 3 {
-		t.Fatalf("status %d, posiciones %+v", rec.Code, v.Posiciones)
-	}
-	want := []bffclient.PosicionClienteFrescura{bffclient.EnVivo, bffclient.EnVivo, bffclient.Stale}
-	for i, p := range *v.Posiciones {
-		if p.Orden != i+1 || p.Frescura != want[i] {
-			t.Errorf("posición %d: orden %d frescura %s, se esperaba %d %s", i, p.Orden, p.Frescura, i+1, want[i])
-		}
-	}
-	p0 := (*v.Posiciones)[0]
-	if p0.Rumbo == nil || *p0.Rumbo != 0 || p0.Velocidad == nil || *p0.Velocidad != 0 {
-		t.Errorf("rumbo/velocidad 0 no se conservaron: %+v", p0)
-	}
-	if (*v.Posiciones)[1].Rumbo != nil {
-		t.Error("rumbo ausente debe seguir ausente")
-	}
-	if pr.bearer != "Bearer tok-cliente" || cat.bearerUmb != "Bearer tok-cliente" {
-		t.Errorf("bearer a procesamiento %q, a catalogos %q", pr.bearer, cat.bearerUmb)
-	}
-	if v.Posicion != nil {
-		t.Error("`posicion` (obsoleta) no se llena")
-	}
-}
-
-// TestSeguirViajeUmbralNoDisponibleEsStale: sin umbral (error o catalogos nil)
-// ninguna posición es en_vivo (DEC-159 #11), aunque sea de hace un segundo.
-func TestSeguirViajeUmbralNoDisponibleEsStale(t *testing.T) {
-	casos := map[string]CatalogosPort{
-		"error":      &fakeCatalogos{umbralFake: umbralFake{umbralErr: errors.New("catalogos caído")}},
-		"valor 0":    &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{}}},
-		"sin puerto": nil,
-	}
-	for nombre, cat := range casos {
-		t.Run(nombre, func(t *testing.T) {
-			pr := &fakeProcesamiento{resp: posicionesAt(time.Second)}
-			rec, v := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
-			if rec.Code != http.StatusOK || v.Posiciones == nil || (*v.Posiciones)[0].Frescura != bffclient.Stale {
-				t.Fatalf("status %d, posiciones %+v", rec.Code, v.Posiciones)
-			}
-		})
-	}
-}
-
-// TestSeguirViajeCacheDelUmbral: dentro del TTL no se vuelve a leer catalogos;
-// vencido el TTL sí; y si falla tras vencer no se reutiliza el valor viejo.
-func TestSeguirViajeCacheDelUmbral(t *testing.T) {
-	ahora := ahoraFijo
-	pr := &fakeProcesamiento{resp: posicionesAt(time.Second)}
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-	h := NewHandlers(Deps{Operacion: viajeEn(opclient.ENTRANSITO), Procesamiento: pr, Catalogos: cat, Reloj: func() time.Time { return ahora }})
-
-	seguir(t, h)
-	ahora = ahora.Add(TTLUmbralFrescura - time.Second)
-	seguir(t, h)
-	if cat.lecturas != 1 {
-		t.Fatalf("lecturas dentro del TTL = %d, se esperaba 1", cat.lecturas)
-	}
-	ahora = ahora.Add(2 * time.Second)
-	cat.umbralErr = errors.New("caído")
-	_, v := seguir(t, h)
-	if cat.lecturas != 2 || (*v.Posiciones)[0].Frescura != bffclient.Stale {
-		t.Fatalf("tras vencer: lecturas %d, frescura %s", cat.lecturas, (*v.Posiciones)[0].Frescura)
-	}
-}
-
-// TestSeguirViajeNoExponeCamposInternos: el JSON del cliente no trae unidad_id,
-// vehicle_id, payload ni identificadores de la unidad.
-func TestSeguirViajeNoExponeCamposInternos(t *testing.T) {
-	resp := posicionesAt(time.Second)
-	pr := &fakeProcesamiento{resp: resp}
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-	rec, _ := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
-	cuerpo := rec.Body.String()
-	for _, prohibido := range []string{"unidad_id", "vehicle_id", "payload", "received_at", "fuente", "estado_vehiculo", resp.Posiciones[0].UnidadId.String()} {
-		if strings.Contains(cuerpo, prohibido) {
-			t.Errorf("el JSON del cliente contiene %q: %s", prohibido, cuerpo)
-		}
-	}
-}
-
-// TestSeguirViajeDegradaSinPosiciones: procesamiento caído o ausente no tumba el
-// seguimiento; sale con hito y sin `posiciones`.
-func TestSeguirViajeDegradaSinPosiciones(t *testing.T) {
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-	casos := map[string]ProcesamientoPort{
-		"error":      &fakeProcesamiento{err: errors.New("tracking caído")},
-		"resp nil":   &fakeProcesamiento{},
-		"puerto nil": nil,
-	}
-	for nombre, pr := range casos {
-		t.Run(nombre, func(t *testing.T) {
-			rec, v := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
-			if rec.Code != http.StatusOK || v.Posiciones != nil || v.Hito.Estado == "" {
-				t.Fatalf("status %d, posiciones %v, hito %q", rec.Code, v.Posiciones, v.Hito.Estado)
-			}
-			if strings.Contains(rec.Body.String(), `"posiciones"`) {
-				t.Error("`posiciones` debe omitirse al degradar")
-			}
-		})
-	}
-}
-
-// TestSeguirViajeSoloEnCursoLlamaAProcesamiento: los cuatro estados en curso
-// consultan; cualquier otro no toca procesamiento ni catalogos.
-func TestSeguirViajeSoloEnCursoLlamaAProcesamiento(t *testing.T) {
-	casos := map[opclient.EstadoViaje]int{
-		opclient.ENEMBARQUE: 1, opclient.ENTRANSITO: 1, opclient.ENDESTINO: 1, opclient.ENDESCARGA: 1,
-		opclient.ASIGNADO: 0, opclient.APTOPARASALIDA: 0, opclient.PATRULLAENCAMINO: 0, opclient.CERRADO: 0, opclient.CANCELADOPORCLIENTE: 0,
-	}
-	for estado, want := range casos {
-		t.Run(string(estado), func(t *testing.T) {
-			pr := &fakeProcesamiento{resp: posicionesAt(time.Second)}
-			cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-			rec, v := seguir(t, hSeguimiento(estado, pr, cat))
-			if rec.Code != http.StatusOK || pr.llamadas != want || (want == 0 && (v.Posiciones != nil || cat.lecturas != 0)) {
-				t.Fatalf("status %d, llamadas %d (se esperaban %d), posiciones %v", rec.Code, pr.llamadas, want, v.Posiciones)
-			}
-		})
-	}
-}
-
 // TestUmbralFrescuraRutas: lectura interna para todo rol interno, 403 al
 // cliente; escritura solo administrador y coordinador.
 func TestUmbralFrescuraRutas(t *testing.T) {
@@ -271,55 +141,6 @@ func TestUmbralFrescuraRutas(t *testing.T) {
 				t.Fatalf("escrituras %d, entrada %+v", c.escrituras, c.entrada)
 			}
 		})
-	}
-}
-
-// TestFijarUmbralActualizaLaCache: tras el PUT, la frescura usa el valor nuevo
-// sin esperar el TTL ni leer catalogos.
-func TestFijarUmbralActualizaLaCache(t *testing.T) {
-	pr := &fakeProcesamiento{resp: posicionesAt(200 * time.Second)}
-	cat := &fakeCatalogos{}
-	h := hSeguimiento(opclient.ENTRANSITO, pr, cat)
-	if rec := peticionRol(t, h.FijarUmbralFrescura, http.MethodPut, "/", "", `{"umbral_segundos":60}`, "administrador"); rec.Code != 200 {
-		t.Fatalf("PUT = %d", rec.Code)
-	}
-	_, v := seguir(t, h)
-	if (*v.Posiciones)[0].Frescura != bffclient.Stale || cat.lecturas != 0 {
-		t.Fatalf("frescura %s, lecturas %d", (*v.Posiciones)[0].Frescura, cat.lecturas)
-	}
-}
-
-// TestSeguirViajeErrorDeCatalogosEsStaleSinCachearElError: un error de catalogos
-// (p. ej. rechazo al Bearer del cliente) no tumba el seguimiento, deja todo
-// stale y no se cachea: la siguiente petición vuelve a leer.
-func TestSeguirViajeErrorDeCatalogosEsStaleSinCachearElError(t *testing.T) {
-	pr := &fakeProcesamiento{resp: posicionesAt(time.Second, 2*time.Second)}
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbralErr: platformerrors.NewProhibido("sin permiso")}}
-	h := hSeguimiento(opclient.ENTRANSITO, pr, cat)
-	for i := 1; i <= 2; i++ {
-		rec, v := seguir(t, h)
-		if rec.Code != http.StatusOK || v.Posiciones == nil || len(*v.Posiciones) != 2 {
-			t.Fatalf("petición %d: status %d, posiciones %+v", i, rec.Code, v.Posiciones)
-		}
-		for _, p := range *v.Posiciones {
-			if p.Frescura != bffclient.Stale {
-				t.Errorf("petición %d: frescura %s, se esperaba stale", i, p.Frescura)
-			}
-		}
-		if cat.lecturas != i {
-			t.Errorf("petición %d: lecturas %d, el error no debe cachearse", i, cat.lecturas)
-		}
-	}
-}
-
-// TestSeguirViajeSinPosicionesNoLlamaACatalogos: procesamiento responde vacío,
-// no hay frescura que calcular y no se lee el umbral.
-func TestSeguirViajeSinPosicionesNoLlamaACatalogos(t *testing.T) {
-	pr := &fakeProcesamiento{resp: &procclient.PosicionesViaje{ViajeId: uuid.New()}}
-	cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
-	rec, v := seguir(t, hSeguimiento(opclient.ENTRANSITO, pr, cat))
-	if rec.Code != http.StatusOK || v.Posiciones != nil || cat.lecturas != 0 {
-		t.Fatalf("status %d, posiciones %v, lecturas %d", rec.Code, v.Posiciones, cat.lecturas)
 	}
 }
 
@@ -375,5 +196,46 @@ func TestFijarUmbralAlertaSinSenalPropagaElRechazoDeCatalogos(t *testing.T) {
 	rec := peticionRol(t, h.FijarUmbralAlertaSinSenal, http.MethodPut, "/", "", `{"umbral_segundos":0}`, "administrador")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, se esperaba 400: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestClienteNoRecibePosicionDeLaEscolta (DEC-172 #5): con claims de Cliente,
+// seguirViaje y transicionarViajeCliente no llaman a procesamiento ni al umbral
+// y el JSON crudo no trae posicion, posiciones ni nada derivado de ellas, en
+// ningún estado del viaje (en curso incluido).
+func TestClienteNoRecibePosicionDeLaEscolta(t *testing.T) {
+	estados := []opclient.EstadoViaje{opclient.ENEMBARQUE, opclient.ENTRANSITO, opclient.ENDESTINO, opclient.ENDESCARGA, opclient.ASIGNADO, opclient.CERRADO}
+	claims := &auth.Claims{SesionID: "s", Subject: "u", Rol: "cliente", Audiencia: auth.AudienciaCliente}
+	prohibidos := []string{`"posicion"`, `"posiciones"`, `"frescura"`, `"movimiento"`, `"rumbo"`, `"velocidad"`, `"lat"`, `"lon"`, `"direccion"`}
+	for _, estado := range estados {
+		for _, ruta := range []string{"seguirViaje", "transicionarViajeCliente"} {
+			t.Run(string(estado)+"/"+ruta, func(t *testing.T) {
+				pr := &fakeProcesamiento{resp: posicionesAt(time.Second)}
+				cat := &fakeCatalogos{umbralFake: umbralFake{umbral: &catclient.UmbralFrescura{UmbralSegundos: 300}}}
+				op := viajeEn(estado)
+				h := NewHandlers(Deps{Operacion: op, Procesamiento: pr, Catalogos: cat, Reloj: relojFijo})
+				var rec *httptest.ResponseRecorder
+				if ruta == "seguirViaje" {
+					rec, _ = seguir(t, h)
+				} else {
+					rec = hacerPeticionPostConPathID(t, h.TransicionarViajeCliente, viajeID,
+						bffclient.TransicionEntrada{AEstado: "CANCELADO_POR_CLIENTE", Causa: ptr("x")}, claims)
+				}
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status %d: %s", rec.Code, rec.Body)
+				}
+				if pr.llamadas != 0 || pr.llamadasCanal != 0 || cat.lecturas != 0 {
+					t.Fatalf("llamó a procesamiento (posiciones %d, canal %d) o al umbral (%d)", pr.llamadas, pr.llamadasCanal, cat.lecturas)
+				}
+				// `posicion` es obsoleto y nullable; el cliente Go generado lo escribe como
+				// `null` sin omitempty. Un `null` no lleva dato: solo se prohíbe con valor.
+				cuerpo := strings.ReplaceAll(rec.Body.String(), `"posicion":null`, "")
+				for _, p := range prohibidos {
+					if strings.Contains(cuerpo, p) {
+						t.Errorf("el JSON del cliente contiene %s: %s", p, rec.Body)
+					}
+				}
+			})
+		}
 	}
 }

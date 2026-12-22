@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-12-22 — URGENTE: el seguimiento del cliente deja de llevar la posición de la escolta (DEC-172 #5)
+
+**Para quién:** quien despliega el `bff` y el equipo del portal del cliente. **Es un defecto preexistente, no una regresión de este cambio:** desde DEC-159 `seguirViaje` y `transicionarViajeCliente` llaman a `procesamiento` con el Bearer del cliente y llenan `posiciones` (lat, lon, rumbo, velocidad, frescura, movimiento) en viajes en curso. DEC-172 #1 decidió que el cliente no recibe la posición de la escolta de ninguna manera, y #5 que el recorte es del servidor y sale primero. **`pf-bff-m` (v0.1.37) lo trae**: tras la promoción hay que subir el pin del `bff` en `pf-svc-core`.
+
+**Cambios:**
+- Audiencia Cliente (`seguirViaje`, `transicionarViajeCliente`; son las únicas rutas que componían posición para el cliente): el `bff` ya no llama a `procesamiento` ni lee el umbral de frescura, y no llena `posiciones`. `posicion` (obsoleto) tampoco se llena.
+- `posiciones` sale ausente (`omitempty`). `posicion` es `nullable` en el contrato y el cliente generado lo escribe como `null` sin `omitempty`; así salía ya antes. No lleva dato. Hacerlo ausente exige cambiar el contrato o serializar a mano; no se hizo (este PR no cambia contrato ni pin).
+- Se elimina el código que solo servía al cliente: la llamada a `ListarPosicionesViaje`, el mapeo a `PosicionEscoltaCliente` y el cálculo de frescura/movimiento de esa ruta. `vistaSeguimiento` queda en `tracking.Componer(d)`.
+- Sin cambio: `listarPosicionesViaje`, `listarEstadoVivoFlota`, el `canal` del detalle interno, `movimiento`, `aPosicionUnidad`, el umbral y su caché (los usan las rutas internas).
+- Pruebas: se eliminan las que afirmaban lo contrario (`TestSeguirViajeFrescuraYOrden`, `...UmbralNoDisponibleEsStale`, `...CacheDelUmbral`, `...NoExponeCamposInternos`, `...DegradaSinPosiciones`, `...SoloEnCursoLlamaAProcesamiento`, `...ErrorDeCatalogosEsStaleSinCachearElError`, `...SinPosicionesNoLlamaACatalogos`, `TestFijarUmbralActualizaLaCache`, `TestSeguirViajeMovimiento`, `TestSeguirViajeClienteNuncaRecibeDireccion` y el subcaso `cliente/` de `TestMovimientoSinUmbralDegrada`). Nueva `TestClienteNoRecibePosicionDeLaEscolta`: seis estados por dos rutas, con un fake de procesamiento que cuenta llamadas; exige cero llamadas a posiciones, canal y umbral, y ninguna clave de posición en el JSON crudo. Las pruebas de rutas internas no cambian y siguen verdes.
+- Mutación: reintroducir `ListarPosicionesViaje` en `vistaSeguimiento` hace fallar la prueba nueva.
+
+**Hallazgo del portal (`pf-web-frontend-client`):** ver la descripción del PR.
+
+**Archivos:** `internal/agregacion/posiciones_cliente.go`, `internal/agregacion/handlers.go`, `README.md` y pruebas de `internal/agregacion`.
+
 ## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.58` (bump por scripts/bump-contratos.sh)
 
 **Cambios:**
