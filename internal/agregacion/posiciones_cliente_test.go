@@ -206,7 +206,7 @@ func TestFijarUmbralAlertaSinSenalPropagaElRechazoDeCatalogos(t *testing.T) {
 func TestClienteNoRecibePosicionDeLaEscolta(t *testing.T) {
 	estados := []opclient.EstadoViaje{opclient.ENEMBARQUE, opclient.ENTRANSITO, opclient.ENDESTINO, opclient.ENDESCARGA, opclient.ASIGNADO, opclient.CERRADO}
 	claims := &auth.Claims{SesionID: "s", Subject: "u", Rol: "cliente", Audiencia: auth.AudienciaCliente}
-	prohibidos := []string{`"posicion"`, `"posiciones"`, `"frescura"`, `"movimiento"`, `"rumbo"`, `"velocidad"`, `"lat"`, `"lon"`, `"direccion"`}
+	prohibidos := []string{`"posicion"`, `"posiciones"`, `"frescura"`, `"movimiento"`, `"rumbo"`, `"velocidad"`, `"lat"`, `"lon"`, `"direccion"`, `"canal"`}
 	for _, estado := range estados {
 		for _, ruta := range []string{"seguirViaje", "transicionarViajeCliente"} {
 			t.Run(string(estado)+"/"+ruta, func(t *testing.T) {

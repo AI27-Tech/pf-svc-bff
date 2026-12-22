@@ -345,7 +345,8 @@ type CatalogosPort interface {
 	// Umbral de frescura de la posición GPS (DEC-159 #16.12, tracer.52).
 	// catalogos no revisa rol: la guarda de escritura (administrador y
 	// coordinador) es del bff. ObtenerUmbralFrescura también la usa el cálculo
-	// de frescura de seguirViaje, con el Bearer de quien consulta.
+	// de `movimiento` de las rutas internas (posiciones del viaje y flota), con
+	// el Bearer de quien consulta.
 	ObtenerUmbralFrescura(ctx context.Context, bearer string) (*catclient.UmbralFrescura, error)
 	FijarUmbralFrescura(ctx context.Context, bearer string, body catclient.UmbralFrescuraEntrada) (*catclient.UmbralFrescura, error)
 
