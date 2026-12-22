@@ -1,7 +1,9 @@
 package http
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -105,5 +107,52 @@ func TestProcesamientoFlotaMapeaErrores(t *testing.T) {
 	srv.Close()
 	if _, err := a.ListarEstadoVivoFlota(context.Background(), "Bearer t", procParams()); platformerrors.AsCategory(err) != platformerrors.CategoryDegradado {
 		t.Errorf("servidor caído: %v", err)
+	}
+}
+
+// Con el transporte caído el log (y el cuerpo) no llevan la URL de net/http: ni
+// los 150 cliente_id, ni el cursor, ni el host. Usa el adaptador real contra un
+// servidor cerrado, no un fake con un error ya limpio.
+func TestFlotaTransporteCaidoNoFiltraAlcanceNiCursorEnLogs(t *testing.T) {
+	var buf bytes.Buffer
+	previo := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previo) })
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	a, _ := NewProcesamientoHTTP(srv.URL, nil)
+	host := strings.TrimPrefix(srv.URL, "http://")
+	srv.Close()
+
+	ids := make([]idclient.Id, 150)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	const cursor = "CURSOR-SECRETO-xyz"
+	h := agregacion.NewHandlers(agregacion.Deps{Identidad: misClientesFake{ids: ids}, Procesamiento: a})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/flota/estado-vivo?cursor="+cursor, nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	req = req.WithContext(auth.ContextWithClaims(req.Context(), &auth.Claims{Subject: "u", Rol: "monitorista", Audiencia: auth.AudienciaInterno, SesionID: "s"}))
+	rec := httptest.NewRecorder()
+	h.ListarEstadoVivoFlota(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", rec.Code)
+	}
+	log := buf.String()
+	if !strings.Contains(log, "motivo=red") {
+		t.Fatalf("la prueba no capturó el WARN de caída: %q", log)
+	}
+	prohibidos := append([]string{cursor, host, "127.0.0.1", "cliente_id"}, func() []string {
+		s := make([]string, len(ids))
+		for i, id := range ids {
+			s[i] = id.String()
+		}
+		return s
+	}()...)
+	for _, p := range prohibidos {
+		if strings.Contains(log, p) || strings.Contains(rec.Body.String(), p) {
+			t.Fatalf("%q aparece en el log o en la respuesta: %s", p, log)
+		}
 	}
 }

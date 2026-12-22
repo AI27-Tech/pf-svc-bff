@@ -147,7 +147,7 @@ func TestFlotaTopeDeClientes(t *testing.T) {
 	}{
 		{"150", idsN(150), 200, 1},
 		{"151", idsN(151), 409, 0},
-		{"151 con un repetido", append(idsN(150), uuid.Nil), 409, 0},
+		{"151 únicos (el 151.º es uuid.Nil, no un repetido)", append(idsN(150), uuid.Nil), 409, 0},
 		{"151 crudos, 150 únicos", func() []idclient.Id { x := idsN(150); return append(x, x[0]) }(), 200, 1},
 	}
 	for _, c := range casos {
@@ -277,5 +277,123 @@ func TestFlotaDireccionNoSeEscribeEnLogs(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), exceso[0].String()) {
 		t.Errorf("no deben registrarse ids de clientes")
+	}
+}
+
+func capturarLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previo := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previo) })
+	return &buf
+}
+
+// Un 400 aguas abajo sin cursor del usuario es defecto del bff: 503, Error y métrica
+// (sin reflejar el texto interno). Con cursor del usuario sigue siendo 400 de cursor.
+func TestFlota400AguasAbajoSegunCursor(t *testing.T) {
+	interno := platformerrors.NewValidacion("TEXTO-INTERNO-DE-PROCESAMIENTO")
+	t.Run("sin cursor", func(t *testing.T) {
+		buf := capturarLogs(t)
+		h, _ := hFlota(&fakeProcesamiento{flota: flotaFake{err: interno}}, idsN(1), nil)
+		rec, code, body := getFlota(t, h, "", "monitorista")
+		if code != 503 {
+			t.Fatalf("status %d", code)
+		}
+		if l := buf.String(); !strings.Contains(l, "level=ERROR") || !strings.Contains(l, "status=400") || !strings.Contains(l, "componente=procesamiento") {
+			t.Errorf("falta log Error con status: %s", l)
+		}
+		if strings.Contains(string(body), "TEXTO-INTERNO") || strings.Contains(buf.String(), "TEXTO-INTERNO") {
+			t.Errorf("se reflejó el texto interno: %s %s", rec.Body, buf)
+		}
+	})
+	t.Run("con cursor", func(t *testing.T) {
+		buf := capturarLogs(t)
+		h, _ := hFlota(&fakeProcesamiento{flota: flotaFake{err: interno}}, idsN(1), nil)
+		_, code, body := getFlota(t, h, "?cursor=x", "monitorista")
+		if code != 400 || strings.Contains(string(body), "TEXTO-INTERNO") {
+			t.Errorf("status %d cuerpo %s", code, body)
+		}
+		if strings.Contains(buf.String(), "level=ERROR") {
+			t.Errorf("un cursor inválido del usuario no es Error: %s", buf)
+		}
+	})
+}
+
+// 401/403 aguas abajo siguen siendo 503 (contrato), pero se registran en Error con
+// clave estable: token o configuración rotos. Timeout y 5xx siguen en Warn.
+func TestFlotaRechazoDeProcesamientoEsError(t *testing.T) {
+	for n, c := range map[string]struct {
+		err    error
+		status string
+	}{"401": {platformerrors.NewNoAutorizado("x"), "status=401"}, "403": {platformerrors.NewProhibido("x"), "status=403"}} {
+		t.Run(n, func(t *testing.T) {
+			buf := capturarLogs(t)
+			h, _ := hFlota(&fakeProcesamiento{flota: flotaFake{err: c.err}}, idsN(1), nil)
+			if _, code, _ := getFlota(t, h, "", "monitorista"); code != 503 {
+				t.Fatalf("status %d", code)
+			}
+			l := buf.String()
+			for _, w := range []string{"level=ERROR", `msg="procesamiento rechazó la lectura de flota"`, "componente=procesamiento", c.status} {
+				if !strings.Contains(l, w) {
+					t.Errorf("falta %q en %s", w, l)
+				}
+			}
+		})
+	}
+	for n, err := range map[string]error{"5xx": platformerrors.NewRoto("500"), "timeout": context.DeadlineExceeded} {
+		t.Run(n, func(t *testing.T) {
+			buf := capturarLogs(t)
+			h, _ := hFlota(&fakeProcesamiento{flota: flotaFake{err: err}}, idsN(1), nil)
+			getFlota(t, h, "", "monitorista")
+			if l := buf.String(); !strings.Contains(l, "level=WARN") || strings.Contains(l, "level=ERROR") {
+				t.Errorf("debía ser Warn: %s", l)
+			}
+		})
+	}
+}
+
+type alcanceLento struct {
+	*fakeIdentidad
+	espera time.Duration
+}
+
+func (a alcanceLento) ObtenerMiAlcance(ctx context.Context) (*idclient.MiAlcance, error) {
+	select {
+	case <-time.After(a.espera):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return a.fakeIdentidad.ObtenerMiAlcance(ctx)
+}
+
+type procesamientoColgado struct{ *fakeProcesamiento }
+
+func (procesamientoColgado) ListarEstadoVivoFlota(ctx context.Context, _ string, _ procclient.ListarEstadoVivoFlotaParams) (*procclient.EstadoVivoFlota, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(2 * time.Second): // sin plazo total la prueba falla en vez de colgarse
+		return nil, errors.New("sin plazo")
+	}
+}
+
+// Dos dependencias lentas encadenadas no exceden el plazo total de la petición.
+func TestFlotaPlazoTotal(t *testing.T) {
+	previo := presupuestoFlota
+	presupuestoFlota = 150 * time.Millisecond
+	t.Cleanup(func() { presupuestoFlota = previo })
+
+	id := &fakeIdentidad{}
+	id.misClientes = idsN(1)
+	h := NewHandlers(Deps{
+		Identidad:     alcanceLento{id, 100 * time.Millisecond}, // consume parte del total
+		Procesamiento: procesamientoColgado{&fakeProcesamiento{}},
+		Reloj:         relojFijo,
+	})
+	t0 := time.Now()
+	_, code, _ := getFlota(t, h, "", "monitorista")
+	if d := time.Since(t0); d > 400*time.Millisecond || code != 503 {
+		t.Errorf("status %d tardó %v; el total era %v", code, d, presupuestoFlota)
 	}
 }

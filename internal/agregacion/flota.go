@@ -26,6 +26,15 @@ const maxClientesFlota = 150
 // maxClientesFlota clientes efectivos. No es reintentable.
 const CodigoAlcanceExcedeLimite = "alcance_excede_limite"
 
+// presupuestoFlota es el plazo TOTAL de la petición, además del de cada
+// dependencia (2 s: bff.PresupuestoIdentidad, PresupuestoProcesamiento y
+// PresupuestoCatalogos). La petición encadena alcance, procesamiento y umbral;
+// sin tope su peor caso es la suma (6 s). Con 4 s caben alcance y procesamiento
+// en su presupuesto completo, y el umbral, que es degradable (sin él se omite
+// `movimiento`), no puede alargar la petición. El panel sondea cada 15 s.
+// Es var solo para que las pruebas lo acorten.
+var presupuestoFlota = 4 * time.Second
+
 // rolesAlcanceGlobal leen la flota de todos los clientes (`alcance=todos`). Es
 // una lista propia y cerrada: un rol que se sume a rolesLecturaPosiciones NO
 // hereda el alcance global, queda con «mis clientes».
@@ -65,6 +74,9 @@ func (h *Handlers) ListarEstadoVivoFlota(w http.ResponseWriter, r *http.Request)
 		escribirError(w, platformerrors.NewDegradado("bff: %s: procesamiento no está configurado", op))
 		return
 	}
+	ctxTotal, cancel := context.WithTimeout(r.Context(), presupuestoFlota)
+	defer cancel()
+	r = r.WithContext(ctxTotal)
 	ctx, bearer := conToken(r)
 	var params procclient.ListarEstadoVivoFlotaParams
 	if c := r.URL.Query().Get("cursor"); c != "" {
@@ -102,14 +114,15 @@ func (h *Handlers) ListarEstadoVivoFlota(w http.ResponseWriter, r *http.Request)
 		err = platformerrors.NewRoto("bff: %s: respuesta vacía aguas abajo", op)
 	}
 	if err != nil {
-		// Un 400 aguas abajo solo puede ser el cursor (el bff nunca arma un alcance
-		// inválido): es del usuario. Todo lo demás es que no hay lectura.
-		if platformerrors.AsCategory(err) == platformerrors.CategoryValidacion {
+		// Un 400 con cursor del usuario es del usuario. Sin cursor, el bff armó la
+		// petición: es un defecto propio y sale como cualquier otro fallo (503).
+		// Nada del error aguas abajo llega a la respuesta ni al log: solo categoría y status.
+		if params.Cursor != nil && platformerrors.AsCategory(err) == platformerrors.CategoryValidacion {
 			escribirError(w, platformerrors.NewValidacion("bff: %s: cursor inválido", op))
 			return
 		}
-		registrarFalloFlota(r.Context(), err)
-		escribirError(w, platformerrors.NewDegradadoErr(err, "bff: %s: procesamiento no respondió", op))
+		registrarFalloFlota(r.Context(), err, params.Cursor != nil)
+		escribirError(w, platformerrors.NewDegradado("bff: %s: procesamiento no respondió", op))
 		return
 	}
 	escribirJSON(w, http.StatusOK, h.aEstadoVivoFlota(r.Context(), bearer, *pag))
@@ -137,15 +150,35 @@ func unicos(ids []bffclient.Id) []procclient.Id {
 	return out
 }
 
-// registrarFalloFlota cuenta y registra la caída de procesamiento. No registra
-// la respuesta ni nada de ella: solo el motivo y el error del cliente.
-func registrarFalloFlota(ctx context.Context, err error) {
+// registrarFalloFlota cuenta y registra la caída de procesamiento. Nunca
+// registra el error: el de transporte trae la URL con los `cliente_id` y el
+// cursor. Solo motivo y status. 401/403/400-sin-cursor son token, configuración
+// o defecto del bff, no una degradación pasajera: van en Error con clave estable.
+func registrarFalloFlota(ctx context.Context, err error, conCursor bool) {
 	motivo, cuenta := motivoFalloCanal(err)
 	if !cuenta { // el usuario se fue: no es un fallo de procesamiento
 		return
 	}
+	status := 0
+	switch platformerrors.AsCategory(err) {
+	case platformerrors.CategoryNoAutorizado:
+		status, motivo = http.StatusUnauthorized, "401"
+	case platformerrors.CategoryProhibido:
+		status = http.StatusForbidden
+	case platformerrors.CategoryValidacion:
+		status, motivo = http.StatusBadRequest, "400"
+	}
 	fallosFlota.Add(ctx, 1, metric.WithAttributes(attribute.String("motivo", motivo)))
-	slog.WarnContext(ctx, "bff: lectura de flota sin respuesta de procesamiento", slog.String("motivo", motivo), slog.Any("error", err))
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		slog.ErrorContext(ctx, "procesamiento rechazó la lectura de flota",
+			slog.String("componente", "procesamiento"), slog.Int("status", status))
+	case status == http.StatusBadRequest && !conCursor:
+		slog.ErrorContext(ctx, "procesamiento rechazó con 400 una lectura de flota sin cursor del usuario (defecto del bff)",
+			slog.String("componente", "procesamiento"), slog.Int("status", status))
+	default:
+		slog.WarnContext(ctx, "bff: lectura de flota sin respuesta de procesamiento", slog.String("motivo", motivo))
+	}
 }
 
 // aEstadoVivoFlota traduce la página de procesamiento. El umbral de frescura se
