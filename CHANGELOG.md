@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-21 18:00 — README actualizado al estado de `pf-bff-d`
+
+**Para quién:** quien lee o mantiene el bff. Solo documentación; sin cambio de código, contrato ni comportamiento.
+
+**Cambios:** el README describía el scaffold de la fase (a) (seis rutas). Ahora lista las aristas y los puertos reales (identidad, operacion, catalogos, mensajeria, reportes, procesamiento), las rutas montadas por grupo con su audiencia y rol, el seguimiento del cliente con incidencias curadas, posiciones y canal de señal, la revocación (worker, snapshot, fallback a 15 s), las variables de entorno de `cmd/api` y la estructura actual. Se quitan las brechas de contrato que ya se cerraron (`stale` lo calcula bff, incidencias curadas implementadas) o que ya no aplican.
+
+**Archivos modificados:** `README.md`, `CHANGELOG.md`
 ## 2026-12-21 17:54 — El adaptador HTTP de mensajeria resuelve viaje→conversación para el Cliente y trata 502/503/504 como degradado (hallazgo de la revisión de pf-svc-core #136)
 
 **Para quién:** quien despliega `core` con `mensajeria` como proceso aparte y el portal cliente. Cambia comportamiento observable.
