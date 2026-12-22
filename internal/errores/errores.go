@@ -8,6 +8,7 @@ package errores
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
@@ -63,8 +64,15 @@ func DeTransporte(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return platformerrors.NewDegradadoErr(err, "bff: %s: presupuesto agotado aguas abajo", op)
+	// Solo se conserva la causa si es un error de contexto desnudo. El error de
+	// net/http es un *url.Error con la URL completa (query con ids y cursor) y el
+	// host: no debe viajar en la cadena, que los logs imprimen con %v.
+	var ne net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return platformerrors.NewDegradadoErr(context.Canceled, "bff: %s: presupuesto agotado aguas abajo", op)
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return platformerrors.NewDegradadoErr(context.DeadlineExceeded, "bff: %s: presupuesto agotado aguas abajo", op)
 	}
-	return platformerrors.NewDegradadoErr(err, "bff: %s: fallo de transporte aguas abajo", op)
+	return platformerrors.NewDegradado("bff: %s: fallo de transporte aguas abajo", op)
 }

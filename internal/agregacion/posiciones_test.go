@@ -42,6 +42,9 @@ type fakeProcesamiento struct {
 	// esperaCanalEnPosiciones: ListarPosicionesViaje no regresa hasta que el canal
 	// arrancó; en serie nunca arrancaría y la lectura falla.
 	esperaCanalEnPosiciones bool
+
+	// Lectura de flota (DEC-179).
+	flota flotaFake
 }
 
 func (f *fakeProcesamiento) ObtenerCanalViaje(ctx context.Context, _ string, _ procclient.Id) (*procclient.CanalSenal, error) {

@@ -1,7 +1,12 @@
 package errores
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
@@ -59,5 +64,24 @@ func TestDeRespuesta403ConservaCodigo(t *testing.T) {
 func TestDeStatusEsDeRespuestaSinCodigo(t *testing.T) {
 	if platformerrors.CodigoDe(DeStatus("X", http.StatusNotFound)) != "no_encontrado" {
 		t.Error("DeStatus 404 debe dar no_encontrado")
+	}
+}
+
+// El error de net/http trae la URL completa (ids, cursor) y el host: DeTransporte
+// no los conserva en la cadena, pero sí distingue plazo y cancelación.
+func TestDeTransporteNoConservaLaURL(t *testing.T) {
+	ue := &url.Error{Op: "Get", URL: "http://10.0.0.7:9/x?cliente_id=SECRETO&cursor=SECRETO", Err: errors.New("connection refused 10.0.0.7")}
+	err := DeTransporte("Op", ue)
+	if s := fmt.Sprintf("%v %+v", err, err); strings.Contains(s, "SECRETO") || strings.Contains(s, "10.0.0.7") {
+		t.Errorf("la URL o el host sobreviven: %s", s)
+	}
+	if platformerrors.AsCategory(err) != platformerrors.CategoryDegradado {
+		t.Errorf("categoría %v", platformerrors.AsCategory(err))
+	}
+	if e := DeTransporte("Op", &url.Error{Op: "Get", URL: "http://h/?a=SECRETO", Err: context.DeadlineExceeded}); !errors.Is(e, context.DeadlineExceeded) || strings.Contains(e.Error(), "SECRETO") {
+		t.Errorf("el plazo debe conservarse sin URL: %v", e)
+	}
+	if e := DeTransporte("Op", &url.Error{Op: "Get", URL: "http://h/", Err: context.Canceled}); !errors.Is(e, context.Canceled) {
+		t.Errorf("la cancelación debe conservarse: %v", e)
 	}
 }
