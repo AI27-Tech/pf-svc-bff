@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.58` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222182427-968502584a77` a `v0.1.0-tracer.58` (ref `v0.1.0-tracer.58`). `go build` y `go vet` sin cambios de código.
+
 ## 2026-12-22 12:51 — `GET /api/v1/flota/estado-vivo` (`listarEstadoVivoFlota`, DEC-179, contrato tracer.58)
 
 **Para quién:** el panel interno (mapa del dashboard) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (pseudo-versión, SHA `968502584a77`, canal `dev`) y no debe promoverse así: hay que convertirlo al freeze `v0.1.0-tracer.58` tras el tag. Por precedencia semver la pseudo-versión pesa menos que `v0.1.0-tracer.56`, así que cuando `pf-svc-core` suba a este bff debe subir **en el mismo cambio** su pin de contratos a `tracer.58`; si no, el módulo resuelve `tracer.56` y `core` no compila (falta `ListarEstadoVivoFlotaParams`). El PR #145 (`tracer.57`) toca la misma línea de `go.mod` y `go.sum`: ambos deben adoptar `tracer.58` tras el tag; el que se fusione primero se rebasa y el segundo toma `tracer.58`.
