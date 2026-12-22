@@ -1,8 +1,11 @@
 package agregacion
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	bffclient "github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/bff"
@@ -51,14 +54,18 @@ func TestViajeInternoClienteConNombre(t *testing.T) {
 	}
 }
 
-// Un cliente sin nombre sale solo con id: el panel muestra `nombre ?? id`.
-func TestViajeInternoClienteSinNombreSaleConId(t *testing.T) {
+// Un nombre vacío en catalogos sale ausente (contrato ClienteViajeResumen: el
+// consumidor muestra el id); un "" no caería al id con `nombre ?? id`.
+func TestViajeInternoClienteNombreVacioSaleSinNombre(t *testing.T) {
 	id := uuid.New()
-	cat := &fakeCatalogos{clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id}}}
+	cat := &fakeCatalogos{clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id, Nombre: ""}}}
 	_, raw := clienteDelDetalle(t, detalleConCliente(&id), cat)
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil || m["id"] == nil {
 		t.Fatalf("cliente = %s (%v)", raw, err)
+	}
+	if _, hay := m["nombre"]; hay {
+		t.Errorf("nombre vacío debe omitirse, salió %s", raw)
 	}
 }
 
@@ -91,32 +98,107 @@ func TestViajeInternoSinClienteNoConsultaCatalogos(t *testing.T) {
 	}
 }
 
-// Sin catalogos cableado (cmd/api standalone) el detalle sale sin `cliente`.
+// Sin catalogos cableado (cmd/api standalone) el detalle sale 200 y sin `cliente`.
 func TestViajeInternoSinPuertoCatalogosOmiteCliente(t *testing.T) {
 	id := uuid.New()
-	rec := peticionRol(t, NewHandlers(Deps{Operacion: detalleConCliente(&id)}).ObtenerViajeInterno, http.MethodGet, "/", viajeID, "", "jefe_operativo")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	st, raw := clienteDelDetalle(t, detalleConCliente(&id), nil)
+	if st != http.StatusOK || raw != nil {
+		t.Fatalf("status %d, cliente %s; se esperaba 200 sin cliente", st, raw)
+	}
+}
+
+// Alcance antes que catalogos: si operacion niega el viaje, o el rol no lee viajes,
+// catalogos no se llama.
+func TestViajeInternoNoLeeCatalogosSiSeNiegaElAlcance(t *testing.T) {
+	id := uuid.New()
+	for nombre, c := range map[string]struct {
+		rol string
+		err error
+		st  int
+	}{
+		"operacion 404 por alcance": {"jefe_operativo", platformerrors.NewNoEncontrado("viaje"), http.StatusNotFound},
+		"rol ejecutivo":             {"ejecutivo", nil, http.StatusForbidden},
+		"audiencia cliente":         {"cliente", nil, http.StatusForbidden},
+	} {
+		t.Run(nombre, func(t *testing.T) {
+			op := detalleConCliente(&id)
+			op.err = c.err
+			cat := &fakeCatalogos{clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id, Nombre: "Cliente Centro"}}}
+			rec := peticionRol(t, NewHandlers(Deps{Operacion: op, Catalogos: cat}).ObtenerViajeInterno, http.MethodGet, "/", viajeID, "", c.rol)
+			if rec.Code != c.st || len(cat.loteRecibido) != 0 {
+				t.Errorf("status %d (se esperaba %d), lecturas a catalogos %v", rec.Code, c.st, cat.loteRecibido)
+			}
+		})
+	}
+}
+
+// capturaLog redirige slog a un buffer durante la prueba.
+func capturaLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	anterior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(anterior) })
+	return &buf
+}
+
+// 401/403 de catalogos es configuración o permisos rotos: 200 sin cliente pero a
+// nivel Error; timeouts y 5xx siguen en Warn. El log no lleva la URL interna con el
+// cliente_id (los errores de net/http la incluyen), ni token ni nombre.
+func TestViajeInternoCatalogosFalloNivelDeLog(t *testing.T) {
+	id := uuid.New()
+	url := "Get \"http://catalogos.interno/api/v1/clientes?ids=" + id.String() + "\": Bearer token-secreto"
+	for nombre, c := range map[string]struct {
+		err    error
+		nivel  string
+		status string
+	}{
+		"401":     {platformerrors.NewNoAutorizado("%s", url), "level=ERROR", "status=401"},
+		"403":     {platformerrors.NewProhibido("%s", url), "level=ERROR", "status=403"},
+		"timeout": {platformerrors.NewDegradado("%s", url), "level=WARN", "status=503"},
+		"5xx":     {platformerrors.NewRoto("%s", url), "level=WARN", "status=502"},
+	} {
+		t.Run(nombre, func(t *testing.T) {
+			buf := capturaLog(t)
+			cat := &fakeCatalogos{err: c.err, clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id, Nombre: "Cliente Secreto SA"}}}
+			st, raw := clienteDelDetalle(t, detalleConCliente(&id), cat)
+			if st != http.StatusOK || raw != nil {
+				t.Fatalf("status %d, cliente %s; se esperaba 200 sin cliente", st, raw)
+			}
+			log := buf.String()
+			if !strings.Contains(log, c.nivel) || !strings.Contains(log, c.status) || !strings.Contains(log, "componente=catalogos") || !strings.Contains(log, "viaje_id="+viajeID) {
+				t.Errorf("log sin nivel/status/componente esperados (%s %s): %s", c.nivel, c.status, log)
+			}
+			if c.nivel == "level=ERROR" && !strings.Contains(log, "catalogos rechazó la lectura de clientes del detalle") {
+				t.Errorf("falta el mensaje estable de rechazo: %s", log)
+			}
+			for _, prohibido := range []string{"catalogos.interno", id.String(), "token-secreto", "Cliente Secreto"} {
+				if strings.Contains(log, prohibido) {
+					t.Errorf("el log filtra %q: %s", prohibido, log)
+				}
+			}
+		})
 	}
 }
 
 // transicionarViaje, fijarEta y completarFechaHora no lo llenan ni leen catalogos.
 func TestViajeInternoOtrasOperacionesNoLlenanCliente(t *testing.T) {
 	id := uuid.New()
-	cat := &fakeCatalogos{clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id, Nombre: "Cliente Centro"}}}
-	h := NewHandlers(Deps{Operacion: detalleConCliente(&id), Catalogos: cat})
 	claims := &auth.Claims{SesionID: "s", Subject: "u", Rol: "jefe_operativo", Audiencia: auth.AudienciaInterno}
 	casos := map[string]struct {
-		h    http.HandlerFunc
+		h    func(*Handlers) http.HandlerFunc
 		body any
 	}{
-		"transicionarViaje":  {h.TransicionarViaje, bffclient.TransicionEntrada{AEstado: "EN_DESTINO"}},
-		"fijarEta":           {h.FijarEta, bffclient.EtaEntrada{}},
-		"completarFechaHora": {h.CompletarFechaHora, bffclient.FechaHoraEntrada{}},
+		"transicionarViaje":  {func(h *Handlers) http.HandlerFunc { return h.TransicionarViaje }, bffclient.TransicionEntrada{AEstado: "EN_DESTINO"}},
+		"fijarEta":           {func(h *Handlers) http.HandlerFunc { return h.FijarEta }, bffclient.EtaEntrada{}},
+		"completarFechaHora": {func(h *Handlers) http.HandlerFunc { return h.CompletarFechaHora }, bffclient.FechaHoraEntrada{}},
 	}
 	for nombre, c := range casos {
 		t.Run(nombre, func(t *testing.T) {
-			rec := hacerPeticionPostConPathID(t, c.h, viajeID, c.body, claims)
+			// Un doble por subprueba: sin estado compartido entre operaciones.
+			cat := &fakeCatalogos{clientes: map[catclient.Id]*catclient.Cliente{id: {Id: id, Nombre: "Cliente Centro"}}}
+			h := NewHandlers(Deps{Operacion: detalleConCliente(&id), Catalogos: cat})
+			rec := hacerPeticionPostConPathID(t, c.h(h), viajeID, c.body, claims)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 			}

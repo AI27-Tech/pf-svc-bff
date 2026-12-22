@@ -16,6 +16,7 @@ import (
 	"github.com/AI27-Tech/pf-pkg-contracts/packages/api-client-go/roles"
 	platformerrors "github.com/AI27-Tech/pf-pkg-platform-go/errors"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tokenctx"
+	"github.com/google/uuid"
 )
 
 // --- Flujo interno del panel (bff como única puerta pública) ----------------
@@ -67,6 +68,20 @@ func (h *Handlers) ObtenerViajeInterno(w http.ResponseWriter, r *http.Request) {
 	escribirJSON(w, http.StatusOK, out)
 }
 
+// registrarFalloClienteDetalle registra por qué el detalle salió sin cliente. Un 401/403
+// de catalogos es configuración o permisos rotos, no una degradación pasajera: va a Error.
+// No registra el error: un fallo de transporte de net/http trae la URL interna con el
+// cliente_id. Solo categoría y status; sin token ni nombre.
+func registrarFalloClienteDetalle(ctx context.Context, viaje uuid.UUID, err error) {
+	cat := platformerrors.AsCategory(err)
+	attrs := []any{slog.String("componente", "catalogos"), slog.String("viaje_id", viaje.String()), slog.String("categoria", cat.String()), slog.Int("status", cat.HTTPStatus())}
+	if cat == platformerrors.CategoryNoAutorizado || cat == platformerrors.CategoryProhibido {
+		slog.ErrorContext(ctx, "catalogos rechazó la lectura de clientes del detalle", attrs...)
+		return
+	}
+	slog.WarnContext(ctx, "catalogos no respondió la lectura de clientes del detalle", attrs...)
+}
+
 // clienteDeViaje resuelve ViajeInterno.cliente (DEC-184) con la misma lectura de
 // catalogos que la bandeja (clientesPorLote) y el mismo resultado: un cliente que
 // ya no está sale solo con su id; un viaje sin cliente, sin campo. A diferencia de
@@ -79,11 +94,12 @@ func (h *Handlers) clienteDeViaje(ctx context.Context, bearer string, v opclient
 	}
 	clientes, err := h.clientesPorLote(ctx, bearer, []catclient.Id{*v.ClienteId})
 	if err != nil {
-		slog.WarnContext(ctx, "bff: detalle de viaje sin cliente, catalogos no respondió", slog.String("viaje_id", v.Id.String()), slog.Any("error", err))
+		registrarFalloClienteDetalle(ctx, v.Id, err)
 		return nil
 	}
 	c := bffclient.ClienteViajeResumen{Id: *v.ClienteId}
-	if cl, ok := clientes[*v.ClienteId]; ok {
+	// El contrato deja `nombre` ausente si no hay nombre; un string vacío no cae al id en el panel.
+	if cl, ok := clientes[*v.ClienteId]; ok && cl.Nombre != "" {
 		c.Nombre = &cl.Nombre
 	}
 	return &c
