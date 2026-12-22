@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -61,8 +62,31 @@ func (h *Handlers) ObtenerViajeInterno(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := aViajeDetalle(*detalle)
+	out.Viaje.Cliente = h.clienteDeViaje(ctx, r.Header.Get("Authorization"), detalle.Viaje)
 	out.Canal = lectura.resultado(r.Context(), detalle.Viaje.Estado)
 	escribirJSON(w, http.StatusOK, out)
+}
+
+// clienteDeViaje resuelve ViajeInterno.cliente (DEC-184) con la misma lectura de
+// catalogos que la bandeja (clientesPorLote) y el mismo resultado: un cliente que
+// ya no está sale solo con su id; un viaje sin cliente, sin campo. A diferencia de
+// la bandeja, que falla la página si catalogos falla, aquí un fallo de catalogos
+// omite el campo y registra el aviso: el nombre es decoración del detalle y no
+// debe tumbarlo (el panel cae al id con `cliente_id`).
+func (h *Handlers) clienteDeViaje(ctx context.Context, bearer string, v opclient.Viaje) *bffclient.ClienteViajeResumen {
+	if v.ClienteId == nil || h.deps.Catalogos == nil { // cmd/api standalone no cablea catalogos (I5)
+		return nil
+	}
+	clientes, err := h.clientesPorLote(ctx, bearer, []catclient.Id{*v.ClienteId})
+	if err != nil {
+		slog.WarnContext(ctx, "bff: detalle de viaje sin cliente, catalogos no respondió", slog.String("viaje_id", v.Id.String()), slog.Any("error", err))
+		return nil
+	}
+	c := bffclient.ClienteViajeResumen{Id: *v.ClienteId}
+	if cl, ok := clientes[*v.ClienteId]; ok {
+		c.Nombre = &cl.Nombre
+	}
+	return &c
 }
 
 // FijarEta delega en operacion.fijarEta y, como transicionarViaje, recompone el

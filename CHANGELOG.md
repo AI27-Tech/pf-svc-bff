@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-22 11:46 — `obtenerViajeInterno` llena `ViajeInterno.cliente` con el nombre del cliente (DEC-184)
+
+**Para quién:** el panel interno (detalle del viaje). Cambia la respuesta de `GET /api/v1/viajes/{id}/detalle`; el campo es aditivo. **Pin de desarrollo:** `api-client-go` queda en la pseudo-versión del merge `8529af6` de `pf-pkg-contracts` (#201, ola `tracer.57` aún sin publicar); hay que convertirlo al freeze `tracer.57` antes de promover a `-q`/`-m`. **No fusionar a `-d` hasta que el portal interno suba el pin del contrato** (`ViajeInterno` tiene `additionalProperties: false`).
+
+**Cambios:**
+- `obtenerViajeInterno` agrega `viaje.cliente` (`id` y `nombre`) con una sola lectura por lote a catalogos (`clientesPorLote`, la misma de la bandeja). Un cliente sin nombre o que ya no está en catalogos sale solo con `id`; un viaje sin `cliente_id` no lleva el campo ni consulta catalogos.
+- Si catalogos falla (o no está cableado, como en `cmd/api`), el detalle responde 200 sin `cliente` y registra un aviso con `viaje_id` y el error. La bandeja, en cambio, falla la página si catalogos falla: aquí se omite a propósito porque el nombre es decoración y `cliente_id` sigue en la respuesta.
+- `transicionarViaje`, `fijarEta`, `completarFechaHora` y la audiencia Cliente no lo llenan.
+- Pruebas en `viaje_interno_cliente_test.go`; se verificó cada rama revirtiendo el cambio.
+- `go.mod` y `go.sum`: `api-client-go` de `v0.1.0-tracer.56` a `v0.1.0-tracer.20.0.20261222174308-8529af6ad35d` (el SHA `8529af6ad35ddb256f53ecdb4564e41ae29781c0`); sin cascada de otros módulos AI27 y sin renombres de constantes.
+
+**Archivos modificados:** `go.mod`, `go.sum`, `internal/agregacion/flujo_interno.go`, `internal/agregacion/viaje_interno_cliente_test.go`, `CHANGELOG.md`
+
 ## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.58` (bump por scripts/bump-contratos.sh)
 
 **Cambios:**
