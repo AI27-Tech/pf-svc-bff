@@ -125,6 +125,10 @@ func Componer(d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
 		Incidencias: incidenciasCuradas(activas),
 		// Marca del aviso del 50% (DEC-148 #14, #27); ausente se lee como false.
 		CancelacionConPenalizacion: v.CancelacionConPenalizacion,
+		// Datos del propio viaje del cliente (DEC-167 #9, DT-42); nulo si no tiene fecha.
+		Origen:            &v.Origen,
+		Destinos:          destinosCliente(v.Destinos),
+		FechaHoraServicio: v.FechaHoraServicio,
 	}
 
 	if v.EtaEstimado != nil {
@@ -143,6 +147,18 @@ func Componer(d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
 	}
 
 	return seg
+}
+
+// destinosCliente copia las paradas en orden con SOLO nombre, numero_envio y
+// fecha_cita. `arribo` nunca llega al cliente: seria un «llego a destino» por
+// tramo (DEC-172 #1 y #3, DEC-187 #2). Siempre devuelve lista (no nil) para que
+// el JSON diga `[]` y no `null`.
+func destinosCliente(ds []opclient.Destino) *[]bffclient.DestinoCliente {
+	out := make([]bffclient.DestinoCliente, len(ds))
+	for i, d := range ds {
+		out[i] = bffclient.DestinoCliente{Nombre: d.Nombre, NumeroEnvio: d.NumeroEnvio, FechaCita: d.FechaCita}
+	}
+	return &out
 }
 
 // La vista curada de incidencias (E2-T3) la compone incidenciasCuradas en
