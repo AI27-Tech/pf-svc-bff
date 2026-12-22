@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-21 17:54 — El adaptador HTTP de mensajeria resuelve viaje→conversación para el Cliente y trata 502/503/504 como degradado (hallazgo de la revisión de pf-svc-core #136)
+
+**Para quién:** quien despliega `core` con `mensajeria` como proceso aparte y el portal cliente. Cambia comportamiento observable.
+
+**Cambios:**
+- `MensajeriaHTTP.ObtenerConversacion`, `ListarMensajes` y `EnviarMensaje` mandaban el `viaje_id` de las rutas `/viajes/{id}/conversacion*` del portal a `/conversaciones/{id}`, que espera el `conversacion_id`: el chat del cliente respondía 404. Con audiencia Cliente (claims del contexto, la misma regla del adaptador en proceso de `core`) resuelven antes con `obtenerConversacionDeViaje`; con audiencia interna o sin claims el id pasa sin cambio. Un 404 o un fallo de la resolución se traducen como cualquier otro error de mensajeria y no se llama a la operación. Los demás métodos del puerto no traducían ids y no cambian; los de solicitud ya resolvían.
+- `deMensajeria`: un 502, 503 o 504 sale `degradado` (503), no `roto` (502). Es el modo normal de falla con Service Connect sin tareas sanas. Un 500 sigue `roto`. `errores.DeStatus`/`DeRespuesta` no cambian: lo comparten operacion, identidad y procesamiento. `EnviarMensaje` usa ahora `deMensajeria` (conserva el código del 409).
+- Pruebas con `httptest` para las tres operaciones (Cliente, interno, sin claims, 404 y 503 de la resolución, 5xx).
+
+**Archivos modificados:** `adapters/http/mensajeria.go`, `adapters/http/mensajeria_viaje_test.go`, `CHANGELOG.md`
+
 ## 2026-12-21 16:50 — Plataforma `v0.1.18`: el `Ready` de la difusión Redis ya no cae por un corte posterior (PR #73 de plataforma)
 
 **Para quién:** quien opera el servicio y lee `/ready`. Sin cambio de contrato ni de lógica propia.
