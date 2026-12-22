@@ -2,7 +2,7 @@
 
 ## 2026-12-22 11:46 — `obtenerViajeInterno` llena `ViajeInterno.cliente` con el nombre del cliente (DEC-184)
 
-**Para quién:** el panel interno (detalle del viaje). Cambia la respuesta de `GET /api/v1/viajes/{id}/detalle`; el campo es aditivo. **Contrato:** `api-client-go` queda en el freeze `v0.1.0-tracer.57` (ya publicado: tags raíz y `packages/api-client-go/`, commit `171e264` de `pf-contracts-m`). **No fusionar a `-d` hasta que el portal interno suba el pin del contrato** (`ViajeInterno` tiene `additionalProperties: false`).
+**Para quién:** el panel interno (detalle del viaje). Cambia la respuesta de `GET /api/v1/viajes/{id}/detalle`; el campo es aditivo. **Contrato:** usa `ViajeInterno.cliente` de `tracer.57`; el pin lo trae `pf-bff-d` en el freeze `v0.1.0-tracer.58` (PR #148), que contiene `tracer.57`. **No fusionar a `-d` hasta que el portal interno suba el pin del contrato** (`ViajeInterno` tiene `additionalProperties: false`).
 
 **Cambios:**
 - `obtenerViajeInterno` agrega `viaje.cliente` (`id` y `nombre`) con una sola lectura por lote a catalogos (`clientesPorLote`, la misma de la bandeja). Un cliente con nombre vacío o que ya no está en catalogos sale solo con `id` (el contrato deja `nombre` ausente; el vacío se normaliza a ausente en el detalle; la bandeja aún emite `"nombre":""`, ver pendiente); un viaje sin `cliente_id` no lleva el campo ni consulta catalogos.
@@ -10,16 +10,16 @@
 - `transicionarViaje`, `fijarEta`, `completarFechaHora` y la audiencia Cliente no lo llenan.
 - Pruebas en `viaje_interno_cliente_test.go` (incluye nombre vacío, 401/403 contra timeout/5xx con aserción de que el log no filtra URL, token ni nombre, sin puerto de catalogos, y orden alcance→catalogos); se verificó cada rama con mutaciones.
 - **Pendiente (bandeja):** `handlers.go` y `solicitudes.go` asignan `&cl.Nombre` sin normalizar el vacío; no se tocaron en este PR.
-- `go.mod` y `go.sum`: `api-client-go` de `v0.1.0-tracer.56` a `v0.1.0-tracer.57` (freeze); sin cascada de otros módulos AI27 y sin renombres de constantes.
+- Sin cambios en `go.mod` ni `go.sum`: el PR se rebasó sobre `pf-bff-d`, que ya fija `v0.1.0-tracer.58` (PR #148).
 
-**Archivos modificados:** `go.mod`, `go.sum`, `internal/agregacion/flujo_interno.go`, `internal/agregacion/viaje_interno_cliente_test.go`, `CHANGELOG.md`
+**Archivos modificados:** `internal/agregacion/flujo_interno.go`, `internal/agregacion/viaje_interno_cliente_test.go`, `CHANGELOG.md`
 
 ## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.58` (bump por scripts/bump-contratos.sh)
 
 **Cambios:**
 - `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261222182427-968502584a77` a `v0.1.0-tracer.58` (ref `v0.1.0-tracer.58`). `go build` y `go vet` sin cambios de código.
 - Convierte el pin de desarrollo del PR #146 (lectura de la flota, canal dev) al freeze publicado `tracer.58` (DEC-185). Con esto el bff ya no lleva pseudo-versión.
-- **Condición de promoción:** los servicios de la lectura de flota no se promueven a `-q` sin la confirmación de Daniel de que ningún listener enruta tráfico de usuarios hacia `tracking` (DT-45). El PR #145 (`ViajeInterno.cliente`, borrador) fija `tracer.57` en la misma línea de `go.mod`: al rebasarse sobre este, toma `tracer.58`.
+- **Condición de promoción (corregida 2026-12-22, DEC-185):** la confirmación de Daniel de que ninguna entrada pública enruta tráfico de usuarios hacia `tracking` (DT-45) condiciona solo la promoción de `pf-svc-procesamiento`. El `bff` aplica el alcance y puede promoverse; si su `tracking` de destino aún no trae la ruta, la lectura de flota responde degradado. El PR #145 (`ViajeInterno.cliente`) se rebasó sobre este y toma `tracer.58`.
 
 ## 2026-12-22 12:51 — `GET /api/v1/flota/estado-vivo` (`listarEstadoVivoFlota`, DEC-179, contrato tracer.58)
 
