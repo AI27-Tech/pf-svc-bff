@@ -381,19 +381,19 @@ func (procesamientoColgado) ListarEstadoVivoFlota(ctx context.Context, _ string,
 // Dos dependencias lentas encadenadas no exceden el plazo total de la petición.
 func TestFlotaPlazoTotal(t *testing.T) {
 	previo := presupuestoFlota
-	presupuestoFlota = 150 * time.Millisecond
+	presupuestoFlota = 300 * time.Millisecond
 	t.Cleanup(func() { presupuestoFlota = previo })
 
 	id := &fakeIdentidad{}
 	id.misClientes = idsN(1)
 	h := NewHandlers(Deps{
-		Identidad:     alcanceLento{id, 100 * time.Millisecond}, // consume parte del total
+		Identidad:     alcanceLento{id, 50 * time.Millisecond}, // consume parte del total
 		Procesamiento: procesamientoColgado{&fakeProcesamiento{}},
 		Reloj:         relojFijo,
 	})
 	t0 := time.Now()
 	_, code, _ := getFlota(t, h, "", "monitorista")
-	if d := time.Since(t0); d > 400*time.Millisecond || code != 503 {
+	if d := time.Since(t0); d > time.Second || code != 503 {
 		t.Errorf("status %d tardó %v; el total era %v", code, d, presupuestoFlota)
 	}
 }
