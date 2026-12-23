@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,10 +27,11 @@ import (
 // unidades (una con vehículo en el catálogo, otra con vehículo ausente) y B con
 // cliente fuera del catálogo y sin escolta.
 func paginaConEscolta() (*fakeOperacion, *fakeCatalogos, [2]opclient.Viaje, [2]opclient.Unidad) {
+	arribo, servicio, placas := true, time.Date(2026, 12, 23, 8, 30, 0, 0, time.UTC), "ABC-123"
 	clienteA, clienteB := uuid.New(), uuid.New()
 	vehConocido, vehAusente := uuid.New(), uuid.New()
 	viajes := [2]opclient.Viaje{
-		{Id: uuid.New(), Estado: "EN_TRANSITO", Origen: "Manzanillo", ClienteId: &clienteA, Destinos: []opclient.Destino{{Nombre: "CDMX"}}},
+		{Id: uuid.New(), Estado: "EN_TRANSITO", Origen: "Manzanillo", ClienteId: &clienteA, Destinos: []opclient.Destino{{Nombre: "CDMX", Arribo: &arribo}}, FechaHoraServicio: &servicio, Tracto: &opclient.Tracto{Placas: &placas}},
 		{Id: uuid.New(), Estado: "APROBADO", Origen: "Veracruz", ClienteId: &clienteB},
 	}
 	unidades := [2]opclient.Unidad{{Id: uuid.New(), VehiculoId: vehConocido}, {Id: uuid.New(), VehiculoId: vehAusente}}
@@ -92,10 +94,26 @@ func TestListarViajesInternoComponeClienteYUnidades(t *testing.T) {
 	if len(cat.lotesVehiculos) != 1 || !slices.Equal(cat.lotesVehiculos[0], []catclient.Id{unidades[0].VehiculoId, unidades[1].VehiculoId}) {
 		t.Errorf("lotes de vehículos = %v, se esperaba uno con los dos vehículos", cat.lotesVehiculos)
 	}
-	// La fila es ViajeResumen: ni destinos ni cliente_id de operacion.
+	// Destinos en forma DestinoCliente (sin arribo), fecha y tracto tal cual (DEC-167 #6 y #9).
+	if a.Destinos == nil || len(*a.Destinos) != 1 || (*a.Destinos)[0].Nombre != "CDMX" {
+		t.Errorf("destinos A = %+v", a.Destinos)
+	}
+	if a.FechaHoraServicio == nil || !a.FechaHoraServicio.Equal(time.Date(2026, 12, 23, 8, 30, 0, 0, time.UTC)) {
+		t.Errorf("fecha_hora_servicio A = %v", a.FechaHoraServicio)
+	}
+	if a.Tracto == nil || a.Tracto.Placas == nil || *a.Tracto.Placas != "ABC-123" || b.Tracto != nil {
+		t.Errorf("tracto A = %+v, B = %+v, se esperaba ABC-123 y nulo", a.Tracto, b.Tracto)
+	}
+	// La fila es ViajeResumen: sin arribo ni cliente_id de operacion.
 	var crudo struct{ Items []map[string]json.RawMessage }
 	_ = json.Unmarshal(rec.Body.Bytes(), &crudo)
-	for _, campo := range []string{"destinos", "cliente_id", "creado_en"} {
+	if strings.Contains(string(crudo.Items[0]["destinos"]), "arribo") {
+		t.Errorf("destinos trae arribo: %s", crudo.Items[0]["destinos"])
+	}
+	if string(crudo.Items[1]["tracto"]) != "null" {
+		t.Errorf("tracto B = %s, se esperaba null", crudo.Items[1]["tracto"])
+	}
+	for _, campo := range []string{"cliente_id", "creado_en"} {
 		if _, ok := crudo.Items[0][campo]; ok {
 			t.Errorf("la fila trae %q, que no es de ViajeResumen", campo)
 		}
@@ -133,8 +151,16 @@ func TestListarViajesClienteOmiteClienteYUnidades(t *testing.T) {
 		t.Fatalf("cuerpo %s", rec.Body)
 	}
 	for i, fila := range crudo.Items {
-		if len(fila) != 3 || string(fila["id"]) != `"`+viajes[i].Id.String()+`"` {
-			t.Errorf("fila %d = %v, se esperaba solo id, estado y origen", i, fila)
+		if len(fila) != 6 || string(fila["id"]) != `"`+viajes[i].Id.String()+`"` {
+			t.Errorf("fila %d = %v, se esperaba id, estado, origen, destinos, fecha_hora_servicio y tracto", i, fila)
+		}
+		for _, campo := range []string{"cliente", "unidades", "posiciones"} {
+			if _, ok := fila[campo]; ok {
+				t.Errorf("fila %d trae %q, solo de Interno", i, campo)
+			}
+		}
+		if strings.Contains(string(fila["destinos"]), "arribo") {
+			t.Errorf("fila %d: destinos trae arribo: %s", i, fila["destinos"])
 		}
 	}
 	if op.asignacionLlamadas != 0 || len(cat.loteRecibido) != 0 || len(cat.lotesVehiculos) != 0 {
