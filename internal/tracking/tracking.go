@@ -127,8 +127,10 @@ func Componer(d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
 		CancelacionConPenalizacion: v.CancelacionConPenalizacion,
 		// Datos del propio viaje del cliente (DEC-167 #9, DT-42); nulo si no tiene fecha.
 		Origen:            &v.Origen,
-		Destinos:          destinosCliente(v.Destinos),
+		Destinos:          DestinosCliente(v.Destinos),
 		FechaHoraServicio: v.FechaHoraServicio,
+		// Tracto vigente que resuelve operacion; el bff lo pasa tal cual (DEC-167 #6, DEC-187 #3).
+		Tracto: Tracto(v.Tracto),
 	}
 
 	if v.EtaEstimado != nil {
@@ -149,11 +151,20 @@ func Componer(d opclient.ViajeDetalle) bffclient.ViajeSeguimiento {
 	return seg
 }
 
-// destinosCliente copia las paradas en orden con SOLO nombre, numero_envio y
+// Tracto pasa el tracto de operacion al de bff sin componerlo; nil sale null.
+func Tracto(t *opclient.Tracto) *bffclient.Tracto {
+	if t == nil {
+		return nil
+	}
+	b := bffclient.Tracto(*t)
+	return &b
+}
+
+// DestinosCliente copia las paradas en orden con SOLO nombre, numero_envio y
 // fecha_cita. `arribo` nunca llega al cliente: seria un «llego a destino» por
 // tramo (DEC-172 #1 y #3, DEC-187 #2). Siempre devuelve lista (no nil) para que
 // el JSON diga `[]` y no `null`.
-func destinosCliente(ds []opclient.Destino) *[]bffclient.DestinoCliente {
+func DestinosCliente(ds []opclient.Destino) *[]bffclient.DestinoCliente {
 	out := make([]bffclient.DestinoCliente, len(ds))
 	for i, d := range ds {
 		out[i] = bffclient.DestinoCliente{Nombre: d.Nombre, NumeroEnvio: d.NumeroEnvio, FechaCita: d.FechaCita}
