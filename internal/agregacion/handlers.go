@@ -20,6 +20,7 @@ import (
 	"github.com/AI27-Tech/pf-svc-bff/internal/autorizacion"
 	"github.com/AI27-Tech/pf-svc-bff/internal/descarga"
 	"github.com/AI27-Tech/pf-svc-bff/internal/tokenctx"
+	"github.com/AI27-Tech/pf-svc-bff/internal/tracking"
 	"github.com/google/uuid"
 	openapitypes "github.com/oapi-codegen/runtime/types"
 )
@@ -180,7 +181,11 @@ func (h *Handlers) ListarViajes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := bffclient.PaginaViajesResumen{Items: make([]bffclient.ViajeResumen, 0, len(pagina.Items)), CursorSiguiente: pagina.CursorSiguiente}
 	for _, v := range pagina.Items {
-		out.Items = append(out.Items, bffclient.ViajeResumen{Id: v.Id, Estado: string(v.Estado), Origen: v.Origen})
+		// destinos sin arribo, fecha y tracto para ambas audiencias (DEC-167 #6 y #9, DEC-187).
+		out.Items = append(out.Items, bffclient.ViajeResumen{
+			Id: v.Id, Estado: string(v.Estado), Origen: v.Origen,
+			Destinos: tracking.DestinosCliente(v.Destinos), FechaHoraServicio: v.FechaHoraServicio, Tracto: tracking.Tracto(v.Tracto),
+		})
 	}
 	if c := autorizacion.ClaimsDe(r.Context()); c != nil && c.Audiencia == auth.AudienciaInterno {
 		if err := h.componerResumenInterno(ctx, bearer, pagina.Items, out.Items); err != nil {

@@ -464,3 +464,17 @@ func TestComponerViajeSinFechaNiParadas(t *testing.T) {
 		t.Errorf("destinos = %v, se esperaba lista vacia", got.Destinos)
 	}
 }
+
+// El tracto de operacion pasa tal cual (sin componer); nil sale nulo (DEC-167 #6, DEC-187 #3).
+func TestComponerTracto(t *testing.T) {
+	d := viajeDetalle(opclient.EstadoViaje(estados.EstadoEnTransito), nil)
+	if got := Componer(d); got.Tracto != nil {
+		t.Errorf("tracto = %+v, se esperaba nulo", got.Tracto)
+	}
+	placas, color := "ABC-123", "rojo"
+	d.Viaje.Tracto = &opclient.Tracto{Placas: &placas, Color: &color}
+	got := Componer(d)
+	if got.Tracto == nil || *got.Tracto.Placas != placas || *got.Tracto.Color != color || got.Tracto.Marca != nil {
+		t.Errorf("tracto = %+v, se esperaban placas y color tal cual", got.Tracto)
+	}
+}
