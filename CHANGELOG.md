@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-23 — Adopta api-client-go `v0.1.0-tracer.60` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.20.0.20261223184101-099384269980` a `v0.1.0-tracer.60` (ref `v0.1.0-tracer.60`). `go build` y `go vet` sin cambios de código.
+
+## 2026-12-23 13:00 — `ViajeResumen` lleva `destinos`, `fecha_hora_servicio` y `tracto`; `ViajeSeguimiento` lleva `tracto` (DEC-167 #6 y #9, DEC-187, contrato tracer.60)
+
+**Para quién:** los dos frontends (listados) y quien despliega `core`. Aditivo. **El pin de contratos es de desarrollo** (pseudo-versión `v0.1.0-tracer.20.0.20261223184101-099384269980`, SHA `099384269980`, merge del PR #213 en `pf-contracts-d`): no debe promoverse así. Se re-pinea al freeze `tracer.60` antes de promover. `pf-svc-core` no debe subir este pin. El `tracto` llega lleno solo cuando el PR de `operacion` que lo llena en `listarViajes` y `obtenerViaje` esté desplegado; antes sale `null`.
+
+**Cambios:**
+- `listarViajes` (ambas audiencias) llena `destinos` (forma `DestinoCliente`, sin `arribo`), `fecha_hora_servicio` y `tracto` desde el viaje que `operacion` ya devuelve; sin llamadas nuevas.
+- `seguirViaje` y `transicionarViajeCliente` (vía `tracking.Componer`) llenan `tracto`.
+- El `bff` pasa el tracto tal cual lo resuelve `operacion`, sin componerlo ni aplicar precedencia; `nil` sale `null`.
+- Se reutiliza el mapeo de destinos de tracer.59 (`tracking.DestinosCliente`, ahora exportado). `cliente` y `unidades` siguen solo para Interno; el cliente no recibe posición ni escolta (DEC-172 #5, DEC-149 #14).
+
+**Archivos:** `internal/tracking/tracking.go`, `internal/agregacion/handlers.go`, `internal/tracking/tracking_test.go`, `internal/agregacion/alcance_test.go`, `go.mod`, `go.sum`.
+
 ## 2026-12-22 — Adopta api-client-go `v0.1.0-tracer.59` (bump por scripts/bump-contratos.sh)
 
 **Cambios:**
