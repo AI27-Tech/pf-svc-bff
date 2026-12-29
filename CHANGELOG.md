@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-28 — Adopta api-client-go `v0.1.0-tracer.61` (bump por scripts/bump-contratos.sh)
+
+**Cambios:**
+- `go.mod` sube `api-client-go` de `v0.1.0-tracer.60` a `v0.1.0-tracer.61` (ref `v0.1.0-tracer.61`). `go build` y `go vet` sin cambios de código.
+
 ## 2026-12-23 — Adopta api-client-go `v0.1.0-tracer.60` (bump por scripts/bump-contratos.sh)
 
 **Cambios:**
